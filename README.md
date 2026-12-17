@@ -58,4 +58,4 @@ lib/auth.ts, lib/db.ts  oturum (JWT çerez, bcrypt) ve Postgres
 app/api/...             API uçları
 components/             arayüz (lobi, tahta, raf)
 tests/engine.test.ts    motor testleri
-```
+```.
