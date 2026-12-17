@@ -110,20 +110,23 @@ input:focus, select:focus { outline: 2px solid var(--green-2); outline-offset: 1
 .tabs button.active { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
 
 /* ---------- Oyun düzeni ---------- */
-.game-layout { display: grid; grid-template-columns: minmax(0, 660px) minmax(260px, 1fr); gap: 18px; align-items: start; }
+/* Masaüstü: tahta solda ekran yüksekliğine sığar; raf ve butonlar sağ üstte, hep görünür. */
+.game-layout {
+  --board-size: min(760px, calc(100dvh - 125px), 62vw);
+  display: grid;
+  grid-template-columns: var(--board-size) minmax(280px, 1fr);
+  grid-template-rows: auto 1fr;
+  grid-template-areas: "board controls" "board info";
+  column-gap: 20px;
+  row-gap: 14px;
+  align-items: start;
+}
+.g-board { grid-area: board; min-width: 0; }
+.g-controls { grid-area: controls; min-width: 0; }
+.g-info { grid-area: info; min-width: 0; }
+main.page.game-page { max-width: 1400px; padding-top: 14px; }
 .mobile-status { display: none; }
-@media (max-width: 900px) {
-  .game-layout { grid-template-columns: 1fr; }
-  main.page.game-page { padding: 8px 6px 40px; }
-  .mobile-status { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; padding: 2px 4px 8px; }
-  .brand { font-size: 16px; white-space: nowrap; }
-  .site-header { padding: 8px 10px; }
-  .nav { gap: 10px; }
-}
-@media (max-width: 480px) {
-  .nav .who { display: none; }
-  .brand { font-size: 15px; gap: 7px; }
-}
+.link-btn { border: 0; background: none; padding: 0; color: var(--green-2); text-decoration: underline; cursor: pointer; font: inherit; }
 
 .board-wrap {
   container-type: inline-size;
@@ -173,7 +176,7 @@ input:focus, select:focus { outline: 2px solid var(--green-2); outline-offset: 1
 
 /* Raf */
 .rack-bar {
-  display: flex; flex-direction: column; gap: 10px; margin-top: 12px;
+  display: flex; flex-direction: column; gap: 10px;
 }
 .rack {
   container-type: inline-size;
@@ -241,3 +244,52 @@ input:focus, select:focus { outline: 2px solid var(--green-2); outline-offset: 1
 .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--ink-2); margin-top: 8px; }
 .legend span { display: inline-flex; align-items: center; gap: 4px; }
 .legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+
+/* Kalan harfler */
+.bag-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 12px 0 8px; }
+.bag-item {
+  position: relative; aspect-ratio: 1; border-radius: 7px; background: var(--tile);
+  box-shadow: inset 0 -3px 0 var(--tile-edge); display: grid; place-items: center; color: var(--tile-ink);
+}
+.bag-item .bl { font-weight: 800; font-size: 18px; }
+.bag-item .bc {
+  position: absolute; top: -5px; right: -5px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px;
+  background: var(--green); color: #fff; font-size: 11.5px; font-weight: 700; display: grid; place-items: center;
+}
+.bag-item.none { opacity: 0.35; }
+.bag-item.none .bc { background: #999; }
+
+/* Telefon / dar ekran: tahta, raf ve butonlar birlikte ekrana sığar; raf altta sabit kalır. */
+@media (max-width: 900px) {
+  .game-layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    grid-template-areas: "board" "controls" "info";
+    row-gap: 10px;
+  }
+  .g-board { width: min(100%, max(290px, calc(100dvh - 290px))); justify-self: center; }
+  .g-controls {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    background: var(--paper);
+    margin: 0 -6px;
+    padding: 6px 6px calc(8px + env(safe-area-inset-bottom));
+    box-shadow: 0 -6px 12px -8px rgba(0, 0, 0, 0.25);
+  }
+  .rack-bar { gap: 6px; }
+  .actions { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+  .actions .btn { padding: 9px 2px; font-size: 13.5px; }
+  .actions .btn.warn { grid-column: 1 / -1; }
+  .preview { font-size: 13px; min-height: 18px; }
+  .legend { display: none; }
+  main.page.game-page { padding: 6px 6px 30px; }
+  .mobile-status { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; padding: 0 4px 6px; }
+  .brand { font-size: 16px; white-space: nowrap; }
+  .site-header { padding: 8px 10px; }
+  .nav { gap: 10px; }
+}
+@media (max-width: 480px) {
+  .nav .who { display: none; }
+  .brand { font-size: 15px; gap: 7px; }
+}

@@ -28,6 +28,7 @@ interface OpenGame {
 
 export const TURN_OPTIONS: { label: string; value: number | null }[] = [
   { label: "Süre yok", value: null },
+  { label: "30 saniye", value: 30 },
   { label: "60 saniye", value: 60 },
   { label: "90 saniye", value: 90 },
   { label: "2 dakika (kurallardaki)", value: 120 },

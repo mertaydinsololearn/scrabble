@@ -98,7 +98,7 @@ export async function createGame(userId: string, opts: CreateOptions): Promise<s
     throw new GameError(`Oyuncu sayısı ${MIN_PLAYERS} ile ${MAX_PLAYERS} arasında olmalı.`);
   }
   const validation: ValidationMode = opts.validation === "challenge" ? "challenge" : "auto";
-  const allowed = [null, 60, 90, 120, 300, 86400];
+  const allowed = [null, 30, 60, 90, 120, 300, 86400];
   const turnSeconds = allowed.includes(opts.turnSeconds) ? opts.turnSeconds : null;
   const id = randomUUID();
   await tx(async (c) => {
@@ -316,6 +316,7 @@ export async function gameView(gameId: string, userId: string) {
     game: {
       board: s.board,
       bagCount: s.bag.length,
+      tileSets: s.tileSets,
       turn: s.turn,
       turnStartedAt: s.turnStartedAt,
       moveNo: s.moveNo,

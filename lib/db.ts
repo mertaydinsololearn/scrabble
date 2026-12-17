@@ -1,3 +1,4 @@
+import { attachDatabasePool } from "@vercel/functions";
 import { Pool, PoolClient } from "pg";
 
 declare global {
@@ -18,12 +19,23 @@ export function pool(): Pool {
   if (!globalThis.__scrabblePool) {
     const url = connectionString();
     const local = /localhost|127\.0\.0\.1/.test(url);
-    globalThis.__scrabblePool = new Pool({
+    const p = new Pool({
       connectionString: url,
       max: 5,
-      idleTimeoutMillis: 10_000,
+      idleTimeoutMillis: 5_000,
+      connectionTimeoutMillis: 10_000,
+      maxLifetimeSeconds: 60,
       ssl: local || /sslmode=disable/.test(url) ? undefined : { rejectUnauthorized: false },
     });
+    // Boşta kopan bağlantılar süreci çökertmesin.
+    p.on("error", (e) => console.error("Postgres havuz hatası:", e.message));
+    // Vercel: fonksiyon uykuya geçmeden boştaki bağlantıları kapatır.
+    try {
+      attachDatabasePool(p);
+    } catch {
+      /* Vercel dışında (yerel) çalışırken gerekmez */
+    }
+    globalThis.__scrabblePool = p;
   }
   return globalThis.__scrabblePool;
 }
@@ -89,24 +101,54 @@ export function ensureSchema(): Promise<void> {
   return globalThis.__scrabbleSchema;
 }
 
+const CONNECTION_CODES = new Set(["ECONNRESET", "EPIPE", "ETIMEDOUT", "ECONNREFUSED", "57P01", "57P02", "57P03", "08000", "08001", "08003", "08006"]);
+
+/** Kopmuş / zaman aşımına uğramış bağlantı hatası mı? */
+export function isConnectionError(e: unknown): boolean {
+  const err = e as { code?: string; message?: string };
+  if (err?.code && CONNECTION_CODES.has(err.code)) return true;
+  return /Connection terminated|connection timeout|timeout exceeded when trying to connect|Client has encountered a connection error|Connection ended|socket hang up/i.test(
+    err?.message ?? "",
+  );
+}
+
+/** Bağlantı koptuysa bir kez daha dener (sunucusuz ortamda uyuyan bağlantılar için). */
+async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (!isConnectionError(e)) throw e;
+    console.warn("Veritabanı bağlantısı koptu, tekrar deneniyor:", (e as Error).message);
+    await new Promise((r) => setTimeout(r, 300));
+    return fn();
+  }
+}
+
 export async function q<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
-  await ensureSchema();
-  const r = await pool().query(text, params);
-  return r.rows as T[];
+  return withRetry(async () => {
+    await ensureSchema();
+    const r = await pool().query(text, params);
+    return r.rows as T[];
+  });
 }
 
 export async function tx<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
-  await ensureSchema();
-  const c = await pool().connect();
-  try {
-    await c.query("BEGIN");
-    const out = await fn(c);
-    await c.query("COMMIT");
-    return out;
-  } catch (e) {
-    await c.query("ROLLBACK").catch(() => {});
-    throw e;
-  } finally {
-    c.release();
-  }
+  return withRetry(async () => {
+    await ensureSchema();
+    const c = await pool().connect();
+    let broken = false;
+    try {
+      await c.query("BEGIN");
+      const out = await fn(c);
+      await c.query("COMMIT");
+      return out;
+    } catch (e) {
+      broken = isConnectionError(e);
+      await c.query("ROLLBACK").catch(() => {});
+      throw e;
+    } finally {
+      // Kopmuş bağlantıyı havuza geri koyma.
+      c.release(broken ? true : undefined);
+    }
+  });
 }

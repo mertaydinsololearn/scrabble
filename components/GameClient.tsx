@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GameView } from "@/lib/games";
-import { ALPHABET, BLANK, PREMIUMS, letterValue } from "@/lib/game/constants";
+import { ALPHABET, BLANK, LETTER_DISTRIBUTION, PREMIUMS, letterValue } from "@/lib/game/constants";
 import { analyzePlay } from "@/lib/game/engine";
 import type { Board as BoardT, Placement } from "@/lib/game/types";
 import { api } from "./fetcher";
@@ -238,6 +238,7 @@ function PlayView({
   const [blankAt, setBlankAt] = useState<{ r: number; c: number; rackIdx: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [dragOver, setDragOver] = useState<string | null>(null);
+  const [showBag, setShowBag] = useState(false);
 
   // Raf değişince (hamle yapıldı / taş çekildi) yerel seçimleri sıfırla.
   const lastRackKey = useRef(rackKey);
@@ -346,18 +347,31 @@ function PlayView({
     }
   }
 
+  // Görünmeyen taşlar: tam set − tahtadakiler − benim rafım (= torba + rakiplerin rafları).
+  const unseen = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const [l, [n]] of Object.entries(LETTER_DISTRIBUTION)) counts[l] = n * game.tileSets;
+    for (const row of game.board) for (const cell of row) if (cell) counts[cell.b ? BLANK : cell.l] -= 1;
+    for (const t of rack) counts[t] -= 1;
+    return counts;
+  }, [game.board, rack, game.tileSets]);
+  const unseenTotal = Object.values(unseen).reduce((a, b) => a + b, 0);
+  const opponentTiles = game.players.reduce((sum, p, i) => sum + (i !== game.mySeat && !p.left ? p.rackCount : 0), 0);
+
   const lastMove = game.lastPlay?.moveNo ?? -1;
   const me = game.mySeat >= 0 ? game.players[game.mySeat] : null;
   const current = game.players[game.turn];
 
   return (
     <div className="game-layout">
-      <div>
+      <div className="g-board">
         <div className="mobile-status">
           <span>{game.finished ? "Oyun bitti" : myTurn ? <strong>Sıra sende</strong> : <>Sıra: <strong>{current?.username}</strong></>}</span>
           <span>
             {remaining !== null && <span className={`timer ${remaining <= 15 ? "low" : ""}`}>{formatTime(remaining)} · </span>}
-            Torba {game.bagCount}
+            <button className="link-btn" onClick={() => setShowBag(true)}>
+              Torba {game.bagCount}
+            </button>
           </span>
         </div>
         <div className="board-wrap">
@@ -410,9 +424,10 @@ function PlayView({
           <span><i style={{ background: "var(--tl)" }} />H×3 harf 3 katı</span>
           <span><i style={{ background: "var(--dl)" }} />H×2 harf 2 katı</span>
         </div>
+      </div>
 
-        {me && !me.left && !game.finished && (
-          <div className="rack-bar">
+      {me && !me.left && !game.finished && (
+          <div className="rack-bar g-controls">
             <div
               className="rack"
               onDragOver={(e) => e.preventDefault()}
@@ -492,7 +507,7 @@ function PlayView({
                       setExchangeMode(true);
                     }}
                   >
-                    Taş değiştir
+                    Değiştir
                   </button>
                   <button
                     className="btn secondary"
@@ -529,9 +544,8 @@ function PlayView({
             </div>
           </div>
         )}
-      </div>
 
-      <aside className="side">
+      <aside className="side g-info">
         {game.finished && (
           <div className="finished-banner">
             <h2>Oyun bitti</h2>
@@ -553,7 +567,9 @@ function PlayView({
             {remaining !== null && <span className={`timer ${remaining <= 15 ? "low" : ""}`}>{formatTime(remaining)}</span>}
           </div>
           <div className="status-line muted">
-            <span>Torbada {game.bagCount} taş</span>
+            <button className="link-btn" onClick={() => setShowBag(true)}>
+              Torbada {game.bagCount} taş · kalan harfler
+            </button>
             <span>Kod {view.code}</span>
           </div>
           <ul className="players">
@@ -608,6 +624,32 @@ function PlayView({
           </button>
         )}
       </aside>
+
+      {showBag && (
+        <div className="modal-back" onClick={() => setShowBag(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <strong>Kalan harfler ({unseenTotal})</strong>
+            <p className="muted small" style={{ margin: "4px 0 0" }}>
+              Torbada {game.bagCount} taş var.
+              {opponentTiles > 0 &&
+                ` Rakiplerin rafları gizli olduğu için onların elindeki ${opponentTiles} taş da listeye dahil.`}{" "}
+              Tahtadaki ve senin rafındaki taşlar düşülmüştür.
+            </p>
+            <div className="bag-grid">
+              {[...ALPHABET, BLANK].map((l) => (
+                <div key={l} className={`bag-item ${unseen[l] <= 0 ? "none" : ""}`}>
+                  <span className="bl">{l === BLANK ? "★" : l}</span>
+                  <span className="bc">{Math.max(0, unseen[l])}</span>
+                </div>
+              ))}
+            </div>
+            <p className="muted small" style={{ margin: "0 0 10px" }}>★ = joker</p>
+            <button className="btn secondary" onClick={() => setShowBag(false)}>
+              Kapat
+            </button>
+          </div>
+        </div>
+      )}
 
       {blankAt && (
         <div className="modal-back" onClick={() => setBlankAt(null)}>
