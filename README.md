@@ -1,0 +1,61 @@
+# Türkçe Scrabble
+
+Next.js ile yazılmış, Vercel'de çalışan çevrimiçi Türkçe Scrabble.
+
+- Kullanıcı adı + şifre ile hesap (e-posta ve e-posta doğrulaması yok)
+- Bir oyunda 2–10 oyuncu; kod ya da davet bağlantısıyla katılma, açık oyunlar listesi
+- Kelimeler TDK Güncel Türkçe Sözlük'ten (`sozluk.gov.tr/gts`, ernbaltaci/tdk-api'nin kullandığı uç nokta) kontrol edilir
+- İki kontrol modu: **otomatik** (her hamle kontrol edilir) ya da **itiraz usulü** (kurallardaki gibi, sözlüğe yalnızca itirazda bakılır)
+- İsteğe bağlı hamle süresi (süre dolunca otomatik pas)
+- Mobil uyumlu tahta; dokun-yerleştir ve masaüstünde sürükle-bırak
+
+## Vercel'e kurulum
+
+1. Bu klasörü bir GitHub reposuna yükle.
+2. vercel.com → **Add New → Project** → repoyu seç. Deploy'a basmadan önce **Environment Variables** bölümüne `AUTH_SECRET` ekle; değeri en az 32 karakterlik rastgele bir metin olsun (ör. terminalde `openssl rand -base64 32`). Sonra **Deploy**.
+3. Proje sayfasında **Storage** sekmesi → **Neon** (Postgres) → **Create / Install**. Bölge olarak **Frankfurt (eu-central-1)** seç ve projeye bağla. Bu adım `DATABASE_URL` değişkenini otomatik ekler.
+4. **Deployments** → son deploy → **⋯ → Redeploy** (yeni değişkenlerin devreye girmesi için).
+5. Siteyi aç, hesap oluştur, oyun kur ve kodu arkadaşlarına gönder.
+
+Tablolar ilk istekte otomatik oluşturulur, migration çalıştırmana gerek yok. Sunucu fonksiyonları `vercel.json` ile Frankfurt'ta (`fra1`) çalışır.
+
+## Yerelde çalıştırma
+
+```bash
+npm install
+cp .env.example .env.local   # DATABASE_URL ve AUTH_SECRET'ı doldur
+npm run dev                   # http://localhost:3000
+npm test                      # oyun motoru testleri
+```
+
+## Kurallar ve uygulamadaki karşılıkları
+
+Kurallar `/kurallar` sayfasında da var.
+
+- Sıra kurası: herkes bir taş çeker, alfabe başına en yakın olan başlar, sıra buna göre belirlenir.
+- 7 taşın hepsini kullanmaya +50, ilk kelimede yıldız karesi ×2.
+- Joker 0 puan; seçilen harf değiştirilemez.
+- İtiraz: kelime geçerliyse itiraz eden kelimenin puanı kadar kaybeder; geçersizse taşlar geri alınır ve oyuncu sırasını kaybeder. İtiraz, sıradaki oyuncu hamlesini yapana kadar yapılabilir.
+- Oyun sonu: torba boşken taşlarını bitiren olursa ya da herkes art arda iki kez pas geçerse biter; kalan taşlar düşülür, bitirene eklenir.
+- Özel isimler (TDK `ozel_mi`), ekler (`-lik` gibi), kısaltmalar ve birleşik maddeler kabul edilmez. Şapkalı harfler düzleştirilir (`kâr` = `KAR`).
+- 5 ve daha fazla oyuncuda torbaya iki takım (200 taş) konur.
+
+## Bilinmesi gerekenler
+
+- **TDK erişimi:** sozluk.gov.tr resmî bir API değildir; zaman zaman yavaşlayabilir ya da yurt dışı IP'leri engelleyebilir. TDK'ya ulaşılamazsa oyuncu "TDK sözlüğüne ulaşılamıyor" uyarısı alır ve hamle yapılmaz. Kontrol edilen kelimeler `word_cache` tablosunda saklanır, aynı kelime için TDK'ya ikinci kez gidilmez.
+- **Çekimli kelimeler:** TDK'da yalnızca sözlük maddeleri olduğundan "kalemler", "geldi" gibi çekimli biçimler geçersiz sayılır. Kurallardaki "sözlükte bulunan her kelime kabul edilir" maddesine uygun.
+- **Şifre sıfırlama yok:** E-posta alınmadığı için unutulan şifre kurtarılamaz.
+- **Gerçek zamanlılık:** Oyun ekranı 2,5 saniyede bir sunucuyu yoklar (sekme arka plandayken 8 saniyede bir). Ek bir servis gerekmez.
+
+## Proje yapısı
+
+```
+lib/game/constants.ts   harf seti, puanlar, tahta düzeni
+lib/game/engine.ts      saf oyun motoru (yerleştirme, puan, pas, değiştirme, itiraz, bitiş)
+lib/tdk.ts              TDK sözlük kontrolü + önbellek
+lib/games.ts            oyun servisleri (veritabanı, iyimser kilit)
+lib/auth.ts, lib/db.ts  oturum (JWT çerez, bcrypt) ve Postgres
+app/api/...             API uçları
+components/             arayüz (lobi, tahta, raf)
+tests/engine.test.ts    motor testleri
+```
