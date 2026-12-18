@@ -172,3 +172,55 @@ describe("pas, değiştirme, itiraz, bitiş", () => {
     expect(s.winners).toEqual([1]);
   });
 });
+
+describe("takım modu", () => {
+  const teamMembers = (size: number) =>
+    Array.from({ length: size * 2 }, (_, i) => ({ userId: `u${i}`, username: `o${i}`, team: i % 2 }));
+
+  it("sıra takımlar arasında dönüşümlü", () => {
+    for (const size of [2, 3, 4]) {
+      const s = startGame(teamMembers(size), seeded(size), 0, size);
+      expect(s.players.length).toBe(size * 2);
+      s.players.forEach((p, i) => expect(p.team).toBe(i % 2 === 0 ? s.players[0].team : 1 - s.players[0].team!));
+    }
+  });
+
+  it("eksik ya da dengesiz takım reddedilir", () => {
+    expect(() => startGame(teamMembers(2).slice(0, 3), seeded(), 0, 2)).toThrow();
+    const unbalanced = teamMembers(2).map((m) => ({ ...m, team: 0 }));
+    expect(() => startGame(unbalanced, seeded(), 0, 2)).toThrow(/eşit/);
+  });
+
+  it("takım arkadaşı itiraz edemez, rakip edebilir", () => {
+    let s = startGame(teamMembers(2), seeded(), 0, 2);
+    s = withRack(s, 0, ["K", "A", "R", "E", "L", "M", "N"]);
+    s = applyPlay(s, 0, row("KAR", 7, 6), { challengeable: true }).state;
+    // koltuk 2 aynı takım, 1 ve 3 rakip
+    expect(applyChallenge.bind(null, s, 2, [])).toThrow();
+    const r = applyChallenge(s, 3, []);
+    expect(r.players[3].score).toBe(-6);
+  });
+
+  it("kazanan takım puan toplamıyla belirlenir", () => {
+    let s = startGame(teamMembers(2), seeded(), 0, 2);
+    s.players[0].score = 10;
+    s.players[2].score = 30; // takım 0 toplam 40
+    s.players[1].score = 35; // takım 1 toplam 35
+    s.players.forEach((p) => (p.rack = []));
+    for (let i = 0; i < 8; i++) s = applyPass(s, s.turn);
+    expect(s.finished).toBe(true);
+    const winTeam = s.players[0].team;
+    expect(s.winners!.sort()).toEqual([0, 2]);
+    expect(winTeam).toBe(s.players[2].team);
+  });
+
+  it("bir takım tamamen ayrılırsa diğer takım kazanır", () => {
+    let s = startGame(teamMembers(2), seeded(), 0, 2);
+    s.players[1].score = 100;
+    s = applyLeave(s, 0);
+    expect(s.finished).toBe(false);
+    s = applyLeave(s, 2);
+    expect(s.finished).toBe(true);
+    expect(s.winners!.sort()).toEqual([1, 3]);
+  });
+});

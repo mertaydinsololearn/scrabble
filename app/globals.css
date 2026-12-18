@@ -129,6 +129,7 @@ main.page.game-page { max-width: 1400px; padding-top: 14px; }
 .link-btn { border: 0; background: none; padding: 0; color: var(--green-2); text-decoration: underline; cursor: pointer; font: inherit; }
 
 .board-wrap {
+  position: relative;
   container-type: inline-size;
   width: 100%;
   background: var(--green);
@@ -172,7 +173,7 @@ main.page.game-page { max-width: 1400px; padding-top: 14px; }
 .tile .v { position: absolute; right: 0.5cqw; bottom: 0.55cqw; font-size: 1.45cqw; font-weight: 700; }
 .tile.blank .l { color: #9b5a00; }
 .tile.pending { background: var(--pending); box-shadow: inset 0 -0.45cqw 0 #d9a91f; }
-.tile.last { box-shadow: inset 0 -0.45cqw 0 var(--tile-edge), 0 0 0 0.35cqw #ffb800; z-index: 1; }
+.tile.last { background: #fbe3a0; box-shadow: inset 0 -0.45cqw 0 var(--tile-edge), inset 0 0 0 0.3cqw #f0a800; }
 
 /* Raf */
 .rack-bar {
@@ -259,6 +260,84 @@ main.page.game-page { max-width: 1400px; padding-top: 14px; }
 .bag-item.none { opacity: 0.35; }
 .bag-item.none .bc { background: #999; }
 
+
+/* Takımlar */
+:root { --t0: #2563a8; --t1: #d9731c; }
+.c0 { color: var(--t0); }
+.c1 { color: var(--t1); }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.dot.t0 { background: var(--t0); }
+.dot.t1 { background: var(--t1); }
+.team-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+@media (max-width: 520px) { .team-grid { grid-template-columns: 1fr; } }
+.team-block { border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.team-block.t0 { background: #e9f1fa; border: 1px solid #c4d8ee; }
+.team-block.t1 { background: #fcf0e4; border: 1px solid #f0d3b5; }
+.team-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 14px; }
+.team-head .score { font-size: 18px; font-weight: 800; }
+.mini-score b { font-weight: 800; }
+.small-badge { font-size: 10px; padding: 1px 6px; margin-right: 4px; }
+
+/* Bildirim ayarları */
+.alert-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+/* Son hamle ve tepkiler */
+.lastmove {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 13.5px; background: #fffdf8; border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px 4px 10px;
+}
+.lastmove .lm-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; }
+.lastmove .pts { color: var(--green); font-weight: 700; }
+.reacts { display: flex; gap: 2px; flex-shrink: 0; }
+.react {
+  position: relative; border: 1px solid transparent; background: transparent; border-radius: 99px;
+  font-size: 17px; line-height: 1; padding: 4px 5px; cursor: pointer;
+}
+.react:hover:not(:disabled) { background: var(--paper-2); }
+.react:disabled { cursor: default; }
+.react.mine { background: #fff1c2; border-color: #e9c95c; }
+.react .rc { font-size: 10.5px; font-weight: 800; margin-left: 1px; color: var(--ink-2); vertical-align: 2px; }
+.log-reacts { margin-left: 6px; display: inline-flex; gap: 4px; font-size: 13px; }
+
+/* Tepki bildirimleri: tahtanın üstünde değil, son hamle satırında görünür. */
+.lm-wrap { position: relative; }
+.react-toasts {
+  position: absolute; top: 0; bottom: 0; right: 4px; display: flex; align-items: center; gap: 4px;
+  pointer-events: none; z-index: 3;
+}
+.react-toast {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 140px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  background: #fff; border: 1px solid #e9c95c; border-radius: 99px; padding: 2px 9px 2px 4px;
+  font-size: 12.5px; font-weight: 600; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  animation: toast-pop 2.3s ease-out forwards;
+}
+.react-toast .te { font-size: 18px; line-height: 1; }
+@keyframes toast-pop {
+  0% { opacity: 0; transform: translateY(6px) scale(0.7); }
+  12% { opacity: 1; transform: translateY(0) scale(1.08); }
+  20% { transform: scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+
+/* Sohbet */
+.chat { display: flex; flex-direction: column; gap: 8px; scroll-margin-top: 10px; }
+.chat h2 { margin-bottom: 2px; }
+.chat-list { max-height: 240px; min-height: 60px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; padding-right: 4px; }
+.chat-msg { font-size: 14px; line-height: 1.35; padding: 5px 8px; border-radius: 8px; background: #f6f2ea; overflow-wrap: anywhere; }
+.chat-msg.mine { background: #e7f1eb; }
+.chat-msg.team-only { border-left: 3px solid var(--ink-2); }
+.chat-name { font-weight: 700; margin-right: 6px; }
+.chat-name.t0 { color: var(--t0); }
+.chat-name.t1 { color: var(--t1); }
+.chat-form { display: flex; flex-direction: column; gap: 6px; }
+.chat-channel { display: flex; gap: 4px; background: var(--paper-2); border-radius: 8px; padding: 3px; }
+.chat-channel button { flex: 1; border: 0; background: transparent; padding: 5px; border-radius: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.chat-channel button.active { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+.chat-channel button.active.t0 { color: var(--t0); }
+.chat-channel button.active.t1 { color: var(--t1); }
+.unread { font-weight: 700; text-decoration: none; background: #ffe8a3; color: #6b4b00; padding: 1px 7px; border-radius: 99px; }
+
 /* Telefon / dar ekran: tahta, raf ve butonlar birlikte ekrana sığar; raf altta sabit kalır. */
 @media (max-width: 900px) {
   .game-layout {
@@ -267,7 +346,7 @@ main.page.game-page { max-width: 1400px; padding-top: 14px; }
     grid-template-areas: "board" "controls" "info";
     row-gap: 10px;
   }
-  .g-board { width: min(100%, max(290px, calc(100dvh - 290px))); justify-self: center; }
+  .g-board { width: min(100%, max(290px, calc(100dvh - 322px))); justify-self: center; }
   .g-controls {
     position: sticky;
     bottom: 0;
@@ -283,6 +362,8 @@ main.page.game-page { max-width: 1400px; padding-top: 14px; }
   .actions .btn.warn { grid-column: 1 / -1; }
   .preview { font-size: 13px; min-height: 18px; }
   .legend { display: none; }
+  .lastmove { padding: 2px 4px 2px 8px; font-size: 12.5px; flex-wrap: nowrap; }
+  .react { font-size: 15px; padding: 3px 3px; }
   main.page.game-page { padding: 6px 6px 30px; }
   .mobile-status { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; padding: 0 4px 6px; }
   .brand { font-size: 16px; white-space: nowrap; }

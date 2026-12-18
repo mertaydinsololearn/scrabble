@@ -35,6 +35,8 @@ export interface PlayerState {
   rack: string[];
   score: number;
   left: boolean;
+  /** Takım modunda 0 (Mavi) ya da 1 (Turuncu); bireysel oyunda null. */
+  team: number | null;
 }
 
 export interface LastPlay {
@@ -65,6 +67,8 @@ export interface LogEntry {
   kind: LogKind;
   text: string;
   score?: number;
+  /** Kelime hamlelerinde hamle numarası (tepkiler için). */
+  moveNo?: number;
 }
 
 export interface GameState {
@@ -76,6 +80,8 @@ export interface GameState {
   consecutivePasses: number;
   moveNo: number;
   tileSets: number;
+  /** Takım modunda takım başına oyuncu sayısı (2, 3, 4); bireysel oyunda null. */
+  teamSize?: number | null;
   lastPlay: LastPlay | null;
   log: LogEntry[];
   finished: boolean;

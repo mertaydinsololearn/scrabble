@@ -75,6 +75,20 @@ CREATE TABLE IF NOT EXISTS word_cache (
   valid BOOLEAN NOT NULL,
   checked_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE games ADD COLUMN IF NOT EXISTS team_size INT;
+ALTER TABLE game_players ADD COLUMN IF NOT EXISTS team INT;
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id BIGSERIAL PRIMARY KEY,
+  game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  username TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  body TEXT NOT NULL,
+  move_no INT,
+  team INT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS chat_game_idx ON chat_messages (game_id, id);
 `;
 
 /** Tabloları ilk istekte otomatik oluşturur (ayrı migration adımı gerekmez). */

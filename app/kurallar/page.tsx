@@ -36,9 +36,14 @@ export default function RulesPage() {
           <li>Torbadaki bütün taşlar çekildikten sonra bir oyuncu elindeki tüm taşları bitirdiğinde ya da bütün oyuncular arka arkaya iki kez pas geçtiğinde oyun biter.</li>
           <li>Oyun sonunda her oyuncunun elinde kalan taşların puanı toplamından düşülür. Oyunu taşlarını bitirerek sonlandıran oyuncuya diğerlerinin kalan taş puanları eklenir.</li>
           <li>Hamle süresi seçildiyse süresi dolan oyuncu otomatik olarak pas geçmiş sayılır. (Kurallarda ilk tur için 2 dakika öngörülür.)</li>
-          <li>5 ve daha fazla oyunculu oyunlarda taşların yetmesi için torbaya iki takım (200 taş) konur.</li>
+          <li>5 ve daha fazla oyunculu oyunlarda taşların yetmesi için torbaya iki set (200 taş) konur.</li>
+          <li>
+            <strong>Takım modu (2v2, 3v3, 4v4):</strong> Mavi ve Turuncu takımlar sırayla oynar. Her oyuncunun kendi rafı vardır; takımın puanı
+            üyelerinin puanlarının toplamıdır. Takım arkadaşları birbirinin rafını görebilir ve takım sohbetinden konuşabilir. Yalnızca rakip takım
+            itiraz edebilir. Bir takımın bütün oyuncuları ayrılırsa diğer takım kazanır.
+          </li>
         </ol>
-        <h2>Harfler ve puanları (bir takım, 100 taş)</h2>
+        <h2>Harfler ve puanları (bir set, 100 taş)</h2>
         <table>
           <thead>
             <tr>

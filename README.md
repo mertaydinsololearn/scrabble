@@ -6,7 +6,11 @@ Next.js ile yazılmış, Vercel'de çalışan çevrimiçi Türkçe Scrabble.
 - Bir oyunda 2–10 oyuncu; kod ya da davet bağlantısıyla katılma, açık oyunlar listesi
 - Kelimeler TDK Güncel Türkçe Sözlük'ten (`sozluk.gov.tr/gts`, ernbaltaci/tdk-api'nin kullandığı uç nokta) kontrol edilir
 - İki kontrol modu: **otomatik** (her hamle kontrol edilir) ya da **itiraz usulü** (kurallardaki gibi, sözlüğe yalnızca itirazda bakılır)
-- İsteğe bağlı hamle süresi (süre dolunca otomatik pas)
+- İsteğe bağlı hamle süresi (30 sn – 24 saat; süre dolunca otomatik pas)
+- Takım modu: 2v2, 3v3, 4v4 (Mavi – Turuncu; dönüşümlü sıra, ortak takım puanı, takım arkadaşının rafı görünür)
+- Oyun içi sohbet (herkese ya da yalnızca takıma) ve hamlelere emoji tepkileri
+- Sıra uyarıları: ses, tarayıcı bildirimi (izin verilirse), yanıp sönen sekme başlığı, son 10/5 saniye uyarısı
+- Kalan harfler listesi (torba + rakip rafları)
 - Mobil uyumlu tahta; dokun-yerleştir ve masaüstünde sürükle-bırak
 
 ## Vercel'e kurulum
@@ -38,7 +42,7 @@ Kurallar `/kurallar` sayfasında da var.
 - İtiraz: kelime geçerliyse itiraz eden kelimenin puanı kadar kaybeder; geçersizse taşlar geri alınır ve oyuncu sırasını kaybeder. İtiraz, sıradaki oyuncu hamlesini yapana kadar yapılabilir.
 - Oyun sonu: torba boşken taşlarını bitiren olursa ya da herkes art arda iki kez pas geçerse biter; kalan taşlar düşülür, bitirene eklenir.
 - Özel isimler (TDK `ozel_mi`), ekler (`-lik` gibi), kısaltmalar ve birleşik maddeler kabul edilmez. Şapkalı harfler düzleştirilir (`kâr` = `KAR`).
-- 5 ve daha fazla oyuncuda torbaya iki takım (200 taş) konur.
+- 5 ve daha fazla oyuncuda torbaya iki set (200 taş) konur.
 
 ## Bilinmesi gerekenler
 
@@ -58,4 +62,4 @@ lib/auth.ts, lib/db.ts  oturum (JWT çerez, bcrypt) ve Postgres
 app/api/...             API uçları
 components/             arayüz (lobi, tahta, raf)
 tests/engine.test.ts    motor testleri
-```.
+```

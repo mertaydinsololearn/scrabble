@@ -10,6 +10,8 @@ interface MyGame {
   code: string;
   status: "lobby" | "active" | "finished";
   maxPlayers: number;
+  teamSize: number | null;
+  teamScores: number[] | null;
   playerCount: number;
   players: { username: string; score: number; left: boolean }[];
   myTurn: boolean;
@@ -22,6 +24,7 @@ interface OpenGame {
   max_players: number;
   validation: string;
   turn_seconds: number | null;
+  team_size: number | null;
   host: string;
   players: number;
 }
@@ -49,6 +52,7 @@ export default function Dashboard() {
   const [busy, setBusy] = useState(false);
 
   const [maxPlayers, setMaxPlayers] = useState(4);
+  const [teamSize, setTeamSize] = useState<number | null>(null);
   const [validation, setValidation] = useState<"auto" | "challenge">("auto");
   const [turnSeconds, setTurnSeconds] = useState<number | null>(null);
   const [isPublic, setIsPublic] = useState(true);
@@ -75,7 +79,7 @@ export default function Dashboard() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api<{ id: string }>("/api/games", { maxPlayers, validation, turnSeconds, isPublic });
+      const r = await api<{ id: string }>("/api/games", { maxPlayers, validation, turnSeconds, isPublic, teamSize });
       router.push(`/oyun/${r.id}`);
     } catch (e) {
       setError((e as Error).message);
@@ -105,15 +109,26 @@ export default function Dashboard() {
         <section className="card stack">
           <h2>Yeni oyun kur</h2>
           <label className="field">
-            En fazla oyuncu
-            <select value={maxPlayers} onChange={(e) => setMaxPlayers(Number(e.target.value))}>
-              {Array.from({ length: 9 }, (_, i) => i + 2).map((n) => (
-                <option key={n} value={n}>
-                  {n} oyuncu{n >= 5 ? " (iki takım taş)" : ""}
-                </option>
-              ))}
+            Oyun türü
+            <select value={String(teamSize)} onChange={(e) => setTeamSize(e.target.value === "null" ? null : Number(e.target.value))}>
+              <option value="null">Herkes tek başına</option>
+              <option value="2">Takım: 2v2 (4 oyuncu)</option>
+              <option value="3">Takım: 3v3 (6 oyuncu)</option>
+              <option value="4">Takım: 4v4 (8 oyuncu)</option>
             </select>
           </label>
+          {teamSize === null && (
+            <label className="field">
+              En fazla oyuncu
+              <select value={maxPlayers} onChange={(e) => setMaxPlayers(Number(e.target.value))}>
+                {Array.from({ length: 9 }, (_, i) => i + 2).map((n) => (
+                  <option key={n} value={n}>
+                    {n} oyuncu{n >= 5 ? " (iki set taş)" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="field">
             Kelime kontrolü
             <select value={validation} onChange={(e) => setValidation(e.target.value as "auto" | "challenge")}>
@@ -172,7 +187,8 @@ export default function Dashboard() {
                 <li key={g.id}>
                   <div>
                     <span>
-                      <strong>{g.host}</strong> kurdu · {g.players}/{g.max_players} oyuncu
+                      <strong>{g.host}</strong> kurdu · {g.team_size ? `Takım ${g.team_size}v${g.team_size} · ` : ""}
+                      {g.players}/{g.max_players} oyuncu
                       <br />
                       <span className="muted small">
                         {g.validation === "challenge" ? "İtiraz usulü" : "Otomatik kontrol"} · {turnLabel(g.turn_seconds)}
@@ -206,10 +222,15 @@ export default function Dashboard() {
                         Lobi <span className="muted">· kod {g.code}</span>
                       </>
                     ) : (
-                      g.players.map((p) => `${p.username} ${p.score}`).join(" · ")
+                      g.teamScores
+                        ? `Mavi ${g.teamScores[0]} – Turuncu ${g.teamScores[1]}`
+                        : g.players.map((p) => `${p.username} ${p.score}`).join(" · ")
                     )}
                     <br />
-                    <span className="muted small">{g.playerCount}/{g.maxPlayers} oyuncu</span>
+                    <span className="muted small">
+                      {g.teamSize ? `Takım ${g.teamSize}v${g.teamSize} · ` : ""}
+                      {g.playerCount}/{g.maxPlayers} oyuncu
+                    </span>
                   </span>
                   {g.status === "lobby" ? (
                     <span className="badge lobby">Başlamayı bekliyor</span>
@@ -230,7 +251,11 @@ export default function Dashboard() {
               {finished.slice(0, 10).map((g) => (
                 <li key={g.id}>
                   <Link href={`/oyun/${g.id}`}>
-                    <span>{g.players.map((p) => `${p.username} ${p.score}`).join(" · ")}</span>
+                    <span>
+                      {g.teamScores
+                        ? `Mavi ${g.teamScores[0]} – Turuncu ${g.teamScores[1]}`
+                        : g.players.map((p) => `${p.username} ${p.score}`).join(" · ")}
+                    </span>
                     <span className={`badge ${g.iWon ? "win" : ""}`}>{g.iWon ? "Kazandın" : "Bitti"}</span>
                   </Link>
                 </li>

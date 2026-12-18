@@ -7,6 +7,9 @@ export const BINGO_BONUS = 50;
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 10;
 export const BLANK = "?";
+export const TEAM_SIZES = [2, 3, 4];
+export const TEAM_NAMES = ["Mavi", "Turuncu"];
+export const REACTIONS = ["👏", "🔥", "😮", "😂", "😢", "🤔"];
 
 /** Türk alfabesi sırası (sıra kurası için). */
 export const ALPHABET = "ABCÇDEFGĞHIİJKLMNOÖPRSŞTUÜVYZ";
@@ -53,7 +56,7 @@ export function isLetter(letter: string): boolean {
   return letter.length === 1 && ALPHABET.includes(letter);
 }
 
-/** 5 ve üzeri oyuncuda torba iki takım taşla doldurulur (10 kişiye kadar yetmesi için). */
+/** 5 ve üzeri oyuncuda torba iki set taşla doldurulur (10 kişiye kadar yetmesi için). */
 export function tileSetsFor(playerCount: number): number {
   return playerCount <= 4 ? 1 : 2;
 }

@@ -10,6 +10,8 @@ import {
   LETTER_DISTRIBUTION,
   PREMIUMS,
   RACK_SIZE,
+  TEAM_NAMES,
+  TEAM_SIZES,
   isLetter,
   letterValue,
   tileSetsFor,
@@ -62,9 +64,10 @@ function rackValue(rack: string[]): number {
   return rack.reduce((s, l) => s + (l === BLANK ? 0 : letterValue(l)), 0);
 }
 
-function addLog(state: GameState, seat: number | null, kind: LogKind, text: string, score?: number) {
+function addLog(state: GameState, seat: number | null, kind: LogKind, text: string, score?: number, moveNo?: number) {
   const entry: LogEntry = { at: Date.now(), seat, kind, text };
   if (score !== undefined) entry.score = score;
+  if (moveNo !== undefined) entry.moveNo = moveNo;
   state.log.push(entry);
   if (state.log.length > 300) state.log = state.log.slice(-300);
 }
@@ -86,13 +89,32 @@ function orderRank(tile: string): number {
 // Oyunu başlatma
 // ---------------------------------------------------------------------------
 
+export function teamScores(state: GameState): number[] {
+  const totals = [0, 0];
+  for (const p of state.players) if (p.team === 0 || p.team === 1) totals[p.team] += p.score;
+  return totals;
+}
+
 export function startGame(
-  members: { userId: string; username: string }[],
+  members: { userId: string; username: string; team?: number | null }[],
   rand: Rand = cryptoRandom,
   now = Date.now(),
+  teamSize: number | null = null,
 ): GameState {
   if (members.length < 2) throw new GameError("Oyunu başlatmak için en az 2 oyuncu gerekli.");
   if (members.length > 10) throw new GameError("Bir oyunda en fazla 10 oyuncu olabilir.");
+  if (teamSize !== null) {
+    if (!TEAM_SIZES.includes(teamSize)) throw new GameError("Takım boyutu 2, 3 ya da 4 olmalı.");
+    if (members.length !== teamSize * 2) {
+      throw new GameError(`${teamSize}v${teamSize} oyun için tam ${teamSize * 2} oyuncu gerekli.`);
+    }
+    const counts = [0, 0];
+    for (const m of members) {
+      if (m.team !== 0 && m.team !== 1) throw new GameError("Her oyuncunun bir takımı olmalı.");
+      counts[m.team] += 1;
+    }
+    if (counts[0] !== teamSize || counts[1] !== teamSize) throw new GameError("İki takımın oyuncu sayısı eşit olmalı.");
+  }
 
   const tileSets = tileSetsFor(members.length);
 
@@ -102,21 +124,33 @@ export function startGame(
   const draws = members.map((m, i) => ({ m, tile: orderBag[i], tie: rand() }));
   draws.sort((a, b) => orderRank(a.tile) - orderRank(b.tile) || a.tie - b.tie);
 
+  // Takım modunda: en iyi taşı çekenin takımı başlar, sıra takımlar arasında dönüşümlüdür.
+  let ordered = draws;
+  if (teamSize !== null) {
+    const startTeam = draws[0].m.team;
+    const first = draws.filter((d) => d.m.team === startTeam);
+    const second = draws.filter((d) => d.m.team !== startTeam);
+    ordered = [];
+    for (let i = 0; i < teamSize; i++) ordered.push(first[i], second[i]);
+  }
+
   const state: GameState = {
     board: emptyBoard(),
     bag: createBag(tileSets, rand),
-    players: draws.map((d) => ({
+    players: ordered.map((d) => ({
       userId: d.m.userId,
       username: d.m.username,
       rack: [],
       score: 0,
       left: false,
+      team: teamSize !== null ? (d.m.team as number) : null,
     })),
     turn: 0,
     turnStartedAt: now,
     consecutivePasses: 0,
     moveNo: 0,
     tileSets,
+    teamSize,
     lastPlay: null,
     log: [],
     finished: false,
@@ -124,7 +158,11 @@ export function startGame(
   for (const p of state.players) p.rack = draw(state, RACK_SIZE);
 
   const desc = draws.map((d) => `${d.m.username}: ${d.tile === BLANK ? "joker" : d.tile}`).join(", ");
-  addLog(state, null, "order", `Sıra kurası — ${desc}. İlk hamle ${state.players[0].username} oyuncusunda.`);
+  const startText =
+    teamSize !== null
+      ? `${TEAM_NAMES[state.players[0].team!]} takımı başlıyor, sıra takımlar arasında dönüşümlü. İlk hamle ${state.players[0].username} oyuncusunda.`
+      : `İlk hamle ${state.players[0].username} oyuncusunda.`;
+  addLog(state, null, "order", `Sıra kurası — ${desc}. ${startText}`);
   return state;
 }
 
@@ -325,7 +363,7 @@ export function applyPlay(
     challengeable: opts.challengeable && !wentOut,
   };
   const wordsText = analysis.words.map((w) => `${w.word} (${w.score})`).join(", ");
-  addLog(state, seat, "play", `${player.username}: ${wordsText}${analysis.bingo ? " + 50 bonus" : ""}`, analysis.score);
+  addLog(state, seat, "play", `${player.username}: ${wordsText}${analysis.bingo ? " + 50 bonus" : ""}`, analysis.score, state.moveNo);
 
   if (wentOut) {
     endGame(state, `${player.username} elindeki tüm taşları bitirdi.`, seat);
@@ -383,7 +421,9 @@ export function canChallenge(state: GameState, seat: number): boolean {
     lp.seat !== seat &&
     seat >= 0 &&
     seat < state.players.length &&
-    !state.players[seat].left
+    !state.players[seat].left &&
+    // Takım modunda yalnızca rakip takım itiraz edebilir.
+    (!state.teamSize || state.players[seat].team !== state.players[lp.seat].team)
   );
 }
 
@@ -441,6 +481,13 @@ export function applyLeave(input: GameState, seat: number, rand: Rand = cryptoRa
   p.rack = [];
   if (state.lastPlay?.seat === seat) state.lastPlay.challengeable = false;
   addLog(state, seat, "leave", `${p.username} oyundan ayrıldı.`);
+  if (state.teamSize) {
+    const emptyTeam = [0, 1].find((t) => !state.players.some((q) => q.team === t && !q.left));
+    if (emptyTeam !== undefined) {
+      endGame(state, `${TEAM_NAMES[emptyTeam]} takımında oyuncu kalmadı.`, null, 1 - emptyTeam);
+      return state;
+    }
+  }
   const active = activeSeats(state);
   if (active.length < 2) {
     endGame(state, "Diğer oyuncular ayrıldığı için oyun bitti.", null);
@@ -465,7 +512,7 @@ export function applyTimeouts(input: GameState, turnSeconds: number | null, now 
   return state;
 }
 
-export function endGame(state: GameState, reason: string, outSeat: number | null) {
+export function endGame(state: GameState, reason: string, outSeat: number | null, forceTeam?: number) {
   state.finished = true;
   state.endReason = reason;
   closeChallengeWindow(state);
@@ -480,6 +527,15 @@ export function endGame(state: GameState, reason: string, outSeat: number | null
   if (outSeat !== null) adj[outSeat] += leftovers;
   state.players.forEach((p, i) => (p.score += adj[i]));
   state.endAdjustments = adj;
+  if (state.teamSize) {
+    const totals = teamScores(state);
+    const best = Math.max(...totals);
+    const winTeams = forceTeam !== undefined ? [forceTeam] : [0, 1].filter((t) => totals[t] === best);
+    state.winners = state.players.map((p, i) => (winTeams.includes(p.team!) ? i : -1)).filter((i) => i >= 0);
+    const names = winTeams.map((t) => `${TEAM_NAMES[t]} takımı`).join(" ve ");
+    addLog(state, null, "end", `Oyun bitti: ${reason} Kazanan: ${names} (${TEAM_NAMES[0]} ${totals[0]} – ${TEAM_NAMES[1]} ${totals[1]}).`);
+    return;
+  }
   const active = activeSeats(state);
   const best = Math.max(...active.map((i) => state.players[i].score));
   state.winners = active.filter((i) => state.players[i].score === best);

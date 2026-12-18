@@ -15,6 +15,7 @@ export async function POST(req: Request) {
       validation: (b.validation as ValidationMode) ?? "auto",
       turnSeconds,
       isPublic: b.isPublic !== false,
+      teamSize: b.teamSize === null || b.teamSize === undefined || b.teamSize === "" ? null : Number(b.teamSize),
     });
     return json({ id });
   });

@@ -3,15 +3,24 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GameView } from "@/lib/games";
-import { ALPHABET, BLANK, LETTER_DISTRIBUTION, PREMIUMS, letterValue } from "@/lib/game/constants";
+import { ALPHABET, BLANK, LETTER_DISTRIBUTION, PREMIUMS, REACTIONS, TEAM_NAMES, letterValue } from "@/lib/game/constants";
 import { analyzePlay } from "@/lib/game/engine";
 import type { Board as BoardT, Placement } from "@/lib/game/types";
+import ChatPanel, { aggregateReactions, type ChatRow } from "./ChatPanel";
 import { api } from "./fetcher";
 import { turnLabel } from "./Dashboard";
+import { useTurnAlerts } from "./useTurnAlerts";
 
 type Game = NonNullable<GameView["game"]>;
+type Alerts = ReturnType<typeof useTurnAlerts>;
+type Reactions = ReturnType<typeof aggregateReactions>;
 interface Pending extends Placement {
   rackIdx: number;
+}
+interface FloatEmoji {
+  key: number;
+  emoji: string;
+  name: string;
 }
 
 const PREMIUM_LABEL: Record<string, string> = { TW: "K×3", DW: "K×2", TL: "H×3", DL: "H×2", ST: "★" };
@@ -22,15 +31,43 @@ export default function GameClient({ id, userId }: { id: string; userId: string 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [chat, setChat] = useState<ChatRow[]>([]);
+  const [seenId, setSeenId] = useState(0);
+  const [floats, setFloats] = useState<FloatEmoji[]>([]);
+  const [now, setNow] = useState(() => Date.now());
   const versionRef = useRef(0);
   const offsetRef = useRef(0);
+  const lastChatId = useRef(0);
+  const chatLoaded = useRef(false);
+  const popRef = useRef<() => void>(() => {});
 
   const refresh = useCallback(
     async (force = false) => {
       try {
         const v = force ? 0 : versionRef.current;
-        const r = await api<GameView | { unchanged: true; version: number; serverNow: number }>(`/api/games/${id}?v=${v}`);
+        type Resp = (GameView | { unchanged: true; version: number; serverNow: number }) & { chat?: ChatRow[] };
+        const r = await api<Resp>(`/api/games/${id}?v=${v}&c=${lastChatId.current}`);
         offsetRef.current = r.serverNow - Date.now();
+
+        const fresh = (r.chat ?? []).filter((m) => m.id > lastChatId.current);
+        if (fresh.length) {
+          lastChatId.current = fresh[fresh.length - 1].id;
+          setChat((prev) => [...prev, ...fresh]);
+          if (chatLoaded.current) {
+            const others = fresh.filter((m) => m.userId !== userId);
+            if (others.some((m) => m.kind === "msg")) popRef.current();
+            const reacts = others.filter((m) => m.kind === "react" && m.body);
+            if (reacts.length) {
+              const items = reacts.map((m) => ({ key: m.id, emoji: m.body, name: m.username }));
+              setFloats((f) => [...f, ...items]);
+              setTimeout(() => setFloats((f) => f.filter((x) => !items.some((i) => i.key === x.key))), 2400);
+            }
+          } else {
+            setSeenId(lastChatId.current); // eski mesajlar okunmamış sayılmaz
+          }
+        }
+        chatLoaded.current = true;
+
         if ("unchanged" in r) return;
         versionRef.current = r.version;
         setView(r);
@@ -39,7 +76,7 @@ export default function GameClient({ id, userId }: { id: string; userId: string 
         setLoadError((e as Error).message);
       }
     },
-    [id],
+    [id, userId],
   );
 
   useEffect(() => {
@@ -54,6 +91,31 @@ export default function GameClient({ id, userId }: { id: string; userId: string 
     loop();
     return () => clearTimeout(t);
   }, [refresh]);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const game = view?.game ?? null;
+  const myTurn = !!game && !game.finished && game.mySeat >= 0 && game.turn === game.mySeat && !game.players[game.mySeat]?.left;
+  const remaining =
+    game && view?.turnSeconds && !game.finished
+      ? Math.max(0, Math.ceil((game.turnStartedAt + view.turnSeconds * 1000 - (now + offsetRef.current)) / 1000))
+      : null;
+  const alerts = useTurnAlerts({ gameId: id, myTurn, remaining, finished: !!game?.finished });
+  popRef.current = alerts.pop;
+
+  const reactions = useMemo(() => aggregateReactions(chat, userId), [chat, userId]);
+  const unread = chat.filter((m) => m.kind === "msg" && m.userId !== userId && m.id > seenId).length;
+  const onSeen = useCallback((last: number) => setSeenId((s) => Math.max(s, last)), []);
+
+  const teamOf = useMemo(() => {
+    const m = new Map<string, number | null>();
+    if (view?.lobby) for (const p of view.lobby) m.set(p.userId, view.teamSize ? p.team : null);
+    if (view?.game) for (const p of view.game.players) m.set(p.userId, p.team);
+    return m;
+  }, [view]);
 
   async function act(body: Record<string, unknown>, okMsg?: (r: Record<string, unknown>) => string | null) {
     setBusy(true);
@@ -73,25 +135,66 @@ export default function GameClient({ id, userId }: { id: string; userId: string 
     }
   }
 
+  async function sendChat(text: string, toTeam: boolean) {
+    try {
+      await api(`/api/games/${id}/chat`, { text, team: toTeam });
+      await refresh();
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    }
+  }
+
+  async function react(emoji: string, moveNo: number) {
+    try {
+      await api(`/api/games/${id}/chat`, { reaction: emoji, moveNo });
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   if (!view) {
     return <div className="card">{loadError ? <div className="error">{loadError}</div> : <p className="muted">Oyun yükleniyor…</p>}</div>;
   }
 
-  if (view.status === "lobby" || !view.game) {
-    return <Lobby view={view} userId={userId} busy={busy} error={error} act={act} />;
+  const me = game && game.mySeat >= 0 ? game.players[game.mySeat] : null;
+  const myTeam = view.teamSize ? (game ? game.myTeam : (view.lobby?.find((m) => m.userId === userId)?.team ?? null)) : null;
+  const chatEl = (
+    <ChatPanel
+      rows={chat}
+      myUserId={userId}
+      teamOf={teamOf}
+      myTeam={myTeam}
+      canPost={game ? !!me && !me.left : view.isMember}
+      onSend={sendChat}
+      onSeen={onSeen}
+    />
+  );
+
+  if (view.status === "lobby" || !game) {
+    return <Lobby view={view} userId={userId} busy={busy} error={error} act={act} chatEl={chatEl} />;
   }
 
   return (
     <PlayView
       key={view.id}
       view={view}
-      game={view.game}
+      game={game}
       busy={busy}
       error={error}
       notice={notice}
       setError={setError}
       act={act}
-      offsetRef={offsetRef}
+      remaining={remaining}
+      myTurn={myTurn}
+      chatEl={chatEl}
+      unread={unread}
+      reactions={reactions}
+      onReact={react}
+      floats={floats}
+      alerts={alerts}
     />
   );
 }
@@ -106,17 +209,23 @@ function Lobby({
   busy,
   error,
   act,
+  chatEl,
 }: {
   view: GameView;
   userId: string;
   busy: boolean;
   error: string | null;
   act: (b: Record<string, unknown>) => Promise<boolean>;
+  chatEl: React.ReactNode;
 }) {
   const members = view.lobby ?? [];
   const isHost = view.hostId === userId;
   const [copied, setCopied] = useState(false);
   const link = typeof window !== "undefined" ? `${window.location.origin}/katil/${view.code}` : "";
+  const ts = view.teamSize;
+  const me = members.find((m) => m.userId === userId);
+  const teamCounts = [0, 1].map((t) => members.filter((m) => m.team === t).length);
+  const canStart = ts ? members.length === ts * 2 && teamCounts[0] === ts && teamCounts[1] === ts : members.length >= 2;
 
   async function joinHere() {
     const r = await fetch("/api/games/join", {
@@ -128,10 +237,19 @@ function Lobby({
     else alert((await r.json()).error ?? "Katılamadın.");
   }
 
+  const memberItem = (m: (typeof members)[number]) => (
+    <li key={m.userId}>
+      <span>
+        {m.username} {m.userId === view.hostId && <span className="badge">kurucu</span>}
+        {m.userId === userId && <span className="muted"> (sen)</span>}
+      </span>
+    </li>
+  );
+
   return (
     <div className="grid-2">
       <section className="card stack">
-        <h2>Oyun lobisi</h2>
+        <h2>{ts ? `Takım oyunu · ${ts}v${ts}` : "Oyun lobisi"}</h2>
         <div>
           <div className="muted small">Oyun kodu</div>
           <div className="code-box">{view.code}</div>
@@ -153,7 +271,14 @@ function Lobby({
           </button>
         </div>
         <ul className="muted small" style={{ margin: 0, paddingLeft: 18 }}>
-          <li>En fazla {view.maxPlayers} oyuncu{view.maxPlayers >= 5 ? " (5+ oyuncuda torbaya iki takım taş konur)" : ""}</li>
+          {ts ? (
+            <li>
+              İki takım, takım başına {ts} oyuncu. Sıra takımlar arasında dönüşümlü; takımın puanı üyelerinin puanlarının toplamı.
+              Takım arkadaşlarının rafını görebilir, takım sohbetinden konuşabilirsiniz.
+            </li>
+          ) : (
+            <li>En fazla {view.maxPlayers} oyuncu{view.maxPlayers >= 5 ? " (5+ oyuncuda torbaya iki set taş konur)" : ""}</li>
+          )}
           <li>{view.validation === "challenge" ? "İtiraz usulü: sözlüğe yalnızca itiraz edilince bakılır" : "Otomatik kontrol: her kelime TDK sözlüğünden kontrol edilir"}</li>
           <li>Hamle süresi: {turnLabel(view.turnSeconds)}</li>
         </ul>
@@ -161,8 +286,8 @@ function Lobby({
         {view.isMember ? (
           <div className="row">
             {isHost ? (
-              <button className="btn" disabled={busy || members.length < 2} onClick={() => act({ type: "start" })}>
-                Oyunu başlat ({members.length} oyuncu)
+              <button className="btn" disabled={busy || !canStart} onClick={() => act({ type: "start" })}>
+                Oyunu başlat ({members.length}{ts ? `/${ts * 2}` : ""} oyuncu)
               </button>
             ) : (
               <span className="muted">Kurucunun oyunu başlatması bekleniyor…</span>
@@ -182,23 +307,52 @@ function Lobby({
             {members.length >= view.maxPlayers ? "Oyun dolu" : "Bu oyuna katıl"}
           </button>
         )}
-        {isHost && members.length < 2 && <p className="muted small" style={{ margin: 0 }}>Başlatmak için en az 2 oyuncu gerekli. Kodu arkadaşlarına gönder.</p>}
+        {isHost && !canStart && (
+          <p className="muted small" style={{ margin: 0 }}>
+            {ts
+              ? `Başlatmak için ${ts * 2} oyuncu ve her takımda ${ts} kişi gerekli. Kodu arkadaşlarına gönder.`
+              : "Başlatmak için en az 2 oyuncu gerekli. Kodu arkadaşlarına gönder."}
+          </p>
+        )}
       </section>
-      <section className="card">
-        <h2>
-          Oyuncular ({members.length}/{view.maxPlayers})
-        </h2>
-        <ul className="players">
-          {members.map((m) => (
-            <li key={m.userId}>
-              <span>
-                {m.username} {m.userId === view.hostId && <span className="badge">kurucu</span>}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <p className="muted small">Başlarken herkes torbadan bir taş çeker; alfabede başa en yakın harfi çeken ilk oynar ve sıra buna göre belirlenir.</p>
-      </section>
+      <div className="stack" style={{ gap: 16 }}>
+        <section className="card">
+          <h2>
+            Oyuncular ({members.length}/{view.maxPlayers})
+          </h2>
+          {ts ? (
+            <div className="team-grid">
+              {[0, 1].map((t) => (
+                <div key={t} className={`team-block t${t}`}>
+                  <div className="team-head">
+                    <span>
+                      <i className={`dot t${t}`} />
+                      {TEAM_NAMES[t]} takımı
+                    </span>
+                    <span className="muted small">
+                      {teamCounts[t]}/{ts}
+                    </span>
+                  </div>
+                  <ul className="players">{members.filter((m) => m.team === t).map(memberItem)}</ul>
+                  {me && me.team !== t && (
+                    <button className="btn secondary small" disabled={busy || teamCounts[t] >= ts} onClick={() => act({ type: "team", team: t })}>
+                      {teamCounts[t] >= ts ? "Takım dolu" : "Bu takıma geç"}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <ul className="players">{members.map(memberItem)}</ul>
+          )}
+          <p className="muted small">
+            {ts
+              ? "Başlarken herkes torbadan bir taş çeker; alfabede başa en yakın harfi çekenin takımı başlar."
+              : "Başlarken herkes torbadan bir taş çeker; alfabede başa en yakın harfi çeken ilk oynar ve sıra buna göre belirlenir."}
+          </p>
+        </section>
+        {view.isMember && chatEl}
+      </div>
     </div>
   );
 }
@@ -215,7 +369,14 @@ function PlayView({
   notice,
   setError,
   act,
-  offsetRef,
+  remaining,
+  myTurn,
+  chatEl,
+  unread,
+  reactions,
+  onReact,
+  floats,
+  alerts,
 }: {
   view: GameView;
   game: Game;
@@ -224,11 +385,17 @@ function PlayView({
   notice: string | null;
   setError: (e: string | null) => void;
   act: (b: Record<string, unknown>, okMsg?: (r: Record<string, unknown>) => string | null) => Promise<boolean>;
-  offsetRef: React.RefObject<number>;
+  remaining: number | null;
+  myTurn: boolean;
+  chatEl: React.ReactNode;
+  unread: number;
+  reactions: Reactions;
+  onReact: (emoji: string, moveNo: number) => void;
+  floats: FloatEmoji[];
+  alerts: Alerts;
 }) {
   const rack = game.myRack;
   const rackKey = rack.join(",") + "|" + game.moveNo;
-  const myTurn = !game.finished && game.mySeat >= 0 && game.turn === game.mySeat && !game.players[game.mySeat]?.left;
 
   const [pending, setPending] = useState<Pending[]>([]);
   const [order, setOrder] = useState<number[]>(() => rack.map((_, i) => i));
@@ -236,7 +403,6 @@ function PlayView({
   const [exchangeMode, setExchangeMode] = useState(false);
   const [exchangeSel, setExchangeSel] = useState<number[]>([]);
   const [blankAt, setBlankAt] = useState<{ r: number; c: number; rackIdx: number } | null>(null);
-  const [now, setNow] = useState(() => Date.now());
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [showBag, setShowBag] = useState(false);
 
@@ -258,18 +424,6 @@ function PlayView({
     setPending((p) => p.filter((t) => !game.board[t.r][t.c]));
   }, [game.board]);
 
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-
-  useEffect(() => {
-    const base = "Türkçe Scrabble";
-    document.title = myTurn ? `(Sıra sende) ${base}` : base;
-    return () => {
-      document.title = base;
-    };
-  }, [myTurn]);
 
   const usedIdx = new Set(pending.map((p) => p.rackIdx));
   const placements: Placement[] = pending.map(({ r, c, l, b }) => ({ r, c, l, b }));
@@ -285,8 +439,6 @@ function PlayView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending, game.board]);
 
-  const remaining =
-    view.turnSeconds && !game.finished ? Math.max(0, Math.ceil((game.turnStartedAt + view.turnSeconds * 1000 - (now + (offsetRef.current ?? 0))) / 1000)) : null;
 
   function place(r: number, c: number, rackIdx: number) {
     if (!myTurn || game.board[r][c] || pending.some((p) => p.r === r && p.c === c)) return;
@@ -358,6 +510,26 @@ function PlayView({
   const unseenTotal = Object.values(unseen).reduce((a, b) => a + b, 0);
   const opponentTiles = game.players.reduce((sum, p, i) => sum + (i !== game.mySeat && !p.left ? p.rackCount : 0), 0);
 
+  const playerItem = (p: Game["players"][number], i: number) => (
+    <li key={p.userId} className={`${i === game.turn && !game.finished ? "current" : ""} ${p.left ? "left" : ""}`}>
+      <span>
+        {!game.teamScores && game.winners.includes(i) && "🏆 "}
+        {p.username}
+        {i === game.mySeat && <span className="muted"> (sen)</span>}
+      </span>
+      <span className="score">{p.score}</span>
+      <span className="sub">
+        {p.left
+          ? "Oyundan ayrıldı"
+          : game.finished && game.endAdjustments
+            ? `Kalan taşlar: ${p.rack?.length ? p.rack.map((t) => (t === BLANK ? "joker" : t)).join(" ") : "yok"} (${signed(game.endAdjustments[i])})`
+            : p.rack
+              ? `Rafı: ${p.rack.map((t) => (t === BLANK ? "★" : t)).join(" ")}`
+              : `${p.rackCount} taş`}
+      </span>
+    </li>
+  );
+
   const lastMove = game.lastPlay?.moveNo ?? -1;
   const me = game.mySeat >= 0 ? game.players[game.mySeat] : null;
   const current = game.players[game.turn];
@@ -366,9 +538,21 @@ function PlayView({
     <div className="game-layout">
       <div className="g-board">
         <div className="mobile-status">
-          <span>{game.finished ? "Oyun bitti" : myTurn ? <strong>Sıra sende</strong> : <>Sıra: <strong>{current?.username}</strong></>}</span>
           <span>
-            {remaining !== null && <span className={`timer ${remaining <= 15 ? "low" : ""}`}>{formatTime(remaining)} · </span>}
+            {game.finished ? "Oyun bitti" : myTurn ? <strong>Sıra sende</strong> : <>Sıra: <strong>{current?.username}</strong></>}
+            {game.teamScores && (
+              <span className="mini-score">
+                {" "}· <b className="c0">{game.teamScores[0]}</b>–<b className="c1">{game.teamScores[1]}</b>
+              </span>
+            )}
+          </span>
+          <span>
+            {remaining !== null && <span className={`timer ${remaining <= 10 ? "low" : ""}`}>{formatTime(remaining)} · </span>}
+            {unread > 0 && (
+              <a href="#sohbet" className="unread">
+                💬 {unread}
+              </a>
+            )}{" "}
             <button className="link-btn" onClick={() => setShowBag(true)}>
               Torba {game.bagCount}
             </button>
@@ -428,6 +612,25 @@ function PlayView({
 
       {me && !me.left && !game.finished && (
           <div className="rack-bar g-controls">
+            {(game.lastPlay || floats.length > 0) && (
+              <div className="lm-wrap">
+                {game.lastPlay ? (
+                  <LastMoveBar game={game} reactions={reactions} onReact={onReact} />
+                ) : (
+                  <div className="lastmove">&nbsp;</div>
+                )}
+                {floats.length > 0 && (
+                  <div className="react-toasts" aria-live="polite">
+                    {floats.slice(-3).map((f) => (
+                      <span key={f.key} className="react-toast">
+                        <span className="te">{f.emoji}</span>
+                        {f.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             <div
               className="rack"
               onDragOver={(e) => e.preventDefault()}
@@ -550,7 +753,15 @@ function PlayView({
           <div className="finished-banner">
             <h2>Oyun bitti</h2>
             <p style={{ margin: "0 0 6px" }}>
-              Kazanan: <strong>{game.winners.map((i) => game.players[i].username).join(", ")}</strong>
+              Kazanan:{" "}
+              <strong>
+                {game.teamScores
+                  ? [0, 1]
+                      .filter((t) => game.winners.some((w) => game.players[w].team === t))
+                      .map((t) => `${TEAM_NAMES[t]} takımı (${game.players.filter((p) => p.team === t).map((p) => p.username).join(", ")})`)
+                      .join(" ve ")
+                  : game.winners.map((i) => game.players[i].username).join(", ")}
+              </strong>
             </p>
             <p className="muted small" style={{ margin: 0 }}>{game.endReason}</p>
             <p style={{ margin: "10px 0 0" }}>
@@ -564,7 +775,18 @@ function PlayView({
             <span>
               {game.finished ? "Bitti" : myTurn ? <strong>Sıra sende</strong> : <>Sıra: <strong>{current?.username}</strong></>}
             </span>
-            {remaining !== null && <span className={`timer ${remaining <= 15 ? "low" : ""}`}>{formatTime(remaining)}</span>}
+            {remaining !== null && <span className={`timer ${remaining <= 10 ? "low" : ""}`}>{formatTime(remaining)}</span>}
+          </div>
+          <div className="alert-row">
+            <button className="btn secondary small" onClick={alerts.toggleSound}>
+              {alerts.soundOn ? "🔔 Ses açık" : "🔕 Ses kapalı"}
+            </button>
+            {alerts.permission === "default" && (
+              <button className="btn secondary small" onClick={alerts.requestPermission}>
+                Bildirimlere izin ver
+              </button>
+            )}
+            {alerts.permission === "denied" && <span className="muted small">Bildirimler tarayıcıda engelli</span>}
           </div>
           <div className="status-line muted">
             <button className="link-btn" onClick={() => setShowBag(true)}>
@@ -572,25 +794,23 @@ function PlayView({
             </button>
             <span>Kod {view.code}</span>
           </div>
-          <ul className="players">
-            {game.players.map((p, i) => (
-              <li key={p.userId} className={`${i === game.turn && !game.finished ? "current" : ""} ${p.left ? "left" : ""}`}>
-                <span>
-                  {game.winners.includes(i) && "🏆 "}
-                  {p.username}
-                  {i === game.mySeat && <span className="muted"> (sen)</span>}
-                </span>
-                <span className="score">{p.score}</span>
-                <span className="sub">
-                  {p.left
-                    ? "Oyundan ayrıldı"
-                    : game.finished && game.endAdjustments
-                      ? `Kalan taşlar: ${p.rack?.length ? p.rack.map((t) => (t === BLANK ? "joker" : t)).join(" ") : "yok"} (${signed(game.endAdjustments[i])})`
-                      : `${p.rackCount} taş`}
-                </span>
-              </li>
-            ))}
-          </ul>
+          {game.teamScores ? (
+            [0, 1].map((t) => (
+              <div key={t} className={`team-block t${t}`}>
+                <div className="team-head">
+                  <span>
+                    <i className={`dot t${t}`} />
+                    {game.finished && game.winners.some((w) => game.players[w].team === t) && "🏆 "}
+                    {TEAM_NAMES[t]} takımı{game.myTeam === t && <span className="muted"> (sen)</span>}
+                  </span>
+                  <span className="score">{game.teamScores![t]}</span>
+                </div>
+                <ul className="players">{game.players.map((p, i) => (p.team === t ? playerItem(p, i) : null))}</ul>
+              </div>
+            ))
+          ) : (
+            <ul className="players">{game.players.map((p, i) => playerItem(p, i))}</ul>
+          )}
           {game.lastPlay && (
             <p className="muted small" style={{ margin: 0 }}>
               Son hamle: {game.players[game.lastPlay.seat].username} — {game.lastPlay.words.map((w) => w.word).join(", ")} ({game.lastPlay.score})
@@ -599,6 +819,8 @@ function PlayView({
           )}
         </div>
 
+        {chatEl}
+
         <div className="card">
           <h2>Hamleler</h2>
           <ul className="log">
@@ -606,6 +828,16 @@ function PlayView({
               <li key={i}>
                 {l.text}{" "}
                 {l.score !== undefined && <span className={l.score < 0 ? "neg" : "pts"}>{signed(l.score)}</span>}
+                {l.moveNo !== undefined && reactions.get(l.moveNo) && (
+                  <span className="log-reacts">
+                    {[...reactions.get(l.moveNo)!.entries()].map(([e, info]) => (
+                      <span key={e} title={info.names.join(", ")}>
+                        {e}
+                        {info.count > 1 ? info.count : ""}
+                      </span>
+                    ))}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -676,6 +908,40 @@ function PlayView({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function LastMoveBar({ game, reactions, onReact }: { game: Game; reactions: Reactions; onReact: (emoji: string, moveNo: number) => void }) {
+  const lp = game.lastPlay!;
+  const mover = game.players[lp.seat];
+  const mine = reactions.get(lp.moveNo);
+  const me = game.mySeat >= 0 ? game.players[game.mySeat] : null;
+  const canReact = !!me && !me.left && lp.seat !== game.mySeat;
+  return (
+    <div className="lastmove">
+      <span className="lm-text">
+        <span className={mover.team === 0 ? "c0" : mover.team === 1 ? "c1" : ""}>{mover.username}</span>: {lp.words.map((w) => w.word).join(", ")}{" "}
+        <span className="pts">+{lp.score}</span>
+      </span>
+      <span className="reacts">
+        {REACTIONS.map((e) => {
+          const info = mine?.get(e);
+          if (!canReact && !info) return null;
+          return (
+            <button
+              key={e}
+              className={`react ${info?.mine ? "mine" : ""}`}
+              disabled={!canReact}
+              title={info ? info.names.join(", ") : "Tepki ver"}
+              onClick={() => onReact(e, lp.moveNo)}
+            >
+              {e}
+              {info && <span className="rc">{info.count}</span>}
+            </button>
+          );
+        })}
+      </span>
     </div>
   );
 }

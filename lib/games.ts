@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { q, tx } from "./db";
-import { MAX_PLAYERS, MIN_PLAYERS, toUpperTr } from "./game/constants";
+import { MAX_PLAYERS, MIN_PLAYERS, TEAM_SIZES, toUpperTr } from "./game/constants";
 import {
   analyzePlay,
   applyChallenge,
@@ -12,6 +12,7 @@ import {
   canChallenge,
   playWouldEndGame,
   startGame,
+  teamScores,
 } from "./game/engine";
 import { GameError, GameState, Placement, ValidationMode } from "./game/types";
 import { findInvalidWords } from "./tdk";
@@ -27,6 +28,7 @@ interface GameRow {
   validation: ValidationMode;
   turn_seconds: number | null;
   is_public: boolean;
+  team_size: number | null;
   state: GameState | null;
   version: number;
   created_at: string;
@@ -46,8 +48,8 @@ async function loadGame(id: string): Promise<GameRow> {
 }
 
 async function lobbyMembers(gameId: string) {
-  return q<{ user_id: string; username: string }>(
-    `SELECT gp.user_id, u.username FROM game_players gp JOIN users u ON u.id = gp.user_id
+  return q<{ user_id: string; username: string; team: number | null }>(
+    `SELECT gp.user_id, u.username, gp.team FROM game_players gp JOIN users u ON u.id = gp.user_id
      WHERE gp.game_id = $1 ORDER BY gp.joined_at`,
     [gameId],
   );
@@ -90,10 +92,13 @@ export interface CreateOptions {
   validation: ValidationMode;
   turnSeconds: number | null;
   isPublic: boolean;
+  /** 2, 3, 4 → 2v2, 3v3, 4v4 takım oyunu; null → herkes tek başına. */
+  teamSize: number | null;
 }
 
 export async function createGame(userId: string, opts: CreateOptions): Promise<string> {
-  const maxPlayers = Math.round(Number(opts.maxPlayers));
+  const teamSize = opts.teamSize !== null && TEAM_SIZES.includes(Number(opts.teamSize)) ? Number(opts.teamSize) : null;
+  const maxPlayers = teamSize ? teamSize * 2 : Math.round(Number(opts.maxPlayers));
   if (!(maxPlayers >= MIN_PLAYERS && maxPlayers <= MAX_PLAYERS)) {
     throw new GameError(`Oyuncu sayısı ${MIN_PLAYERS} ile ${MAX_PLAYERS} arasında olmalı.`);
   }
@@ -105,16 +110,47 @@ export async function createGame(userId: string, opts: CreateOptions): Promise<s
     for (let i = 0; i < 5; i++) {
       const code = newCode();
       const r = await c.query(
-        `INSERT INTO games (id, code, host_id, status, max_players, validation, turn_seconds, is_public)
-         VALUES ($1, $2, $3, 'lobby', $4, $5, $6, $7) ON CONFLICT (code) DO NOTHING`,
-        [id, code, userId, maxPlayers, validation, turnSeconds, !!opts.isPublic],
+        `INSERT INTO games (id, code, host_id, status, max_players, validation, turn_seconds, is_public, team_size)
+         VALUES ($1, $2, $3, 'lobby', $4, $5, $6, $7, $8) ON CONFLICT (code) DO NOTHING`,
+        [id, code, userId, maxPlayers, validation, turnSeconds, !!opts.isPublic, teamSize],
       );
       if (r.rowCount) break;
       if (i === 4) throw new GameError("Oyun kodu üretilemedi, tekrar dene.");
     }
-    await c.query("INSERT INTO game_players (game_id, user_id) VALUES ($1, $2)", [id, userId]);
+    await c.query("INSERT INTO game_players (game_id, user_id, team) VALUES ($1, $2, $3)", [id, userId, teamSize ? 0 : null]);
   });
   return id;
+}
+
+/** Takım oyununda yeni gelen oyuncuyu daha az kişili takıma koyar. */
+async function pickTeam(c: import("pg").PoolClient, game: GameRow): Promise<number | null> {
+  if (!game.team_size) return null;
+  const r = await c.query<{ team: number | null; n: number }>(
+    "SELECT team, count(*)::int AS n FROM game_players WHERE game_id = $1 GROUP BY team",
+    [game.id],
+  );
+  const count = (t: number) => r.rows.find((x) => x.team === t)?.n ?? 0;
+  return count(1) < count(0) ? 1 : 0;
+}
+
+export async function setTeam(userId: string, gameId: string, team: number) {
+  if (team !== 0 && team !== 1) throw new GameError("Geçersiz takım.");
+  await tx(async (c) => {
+    const g = await c.query<GameRow>("SELECT * FROM games WHERE id = $1 FOR UPDATE", [gameId]);
+    const game = g.rows[0];
+    if (!game) throw new GameError("Oyun bulunamadı.");
+    if (!game.team_size) throw new GameError("Bu oyun takım oyunu değil.");
+    if (game.status !== "lobby") throw new GameError("Oyun başladıktan sonra takım değiştirilemez.");
+    const me = await c.query("SELECT 1 FROM game_players WHERE game_id = $1 AND user_id = $2", [gameId, userId]);
+    if (!me.rowCount) throw new GameError("Bu lobide değilsin.");
+    const n = await c.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM game_players WHERE game_id = $1 AND team = $2 AND user_id <> $3",
+      [gameId, team, userId],
+    );
+    if (n.rows[0].n >= game.team_size) throw new GameError("Bu takım dolu.");
+    await c.query("UPDATE game_players SET team = $1 WHERE game_id = $2 AND user_id = $3", [team, gameId, userId]);
+    await c.query("UPDATE games SET version = version + 1, updated_at = now() WHERE id = $1", [gameId]);
+  });
 }
 
 export async function joinGame(userId: string, codeOrId: { code?: string; id?: string }): Promise<string> {
@@ -129,7 +165,8 @@ export async function joinGame(userId: string, codeOrId: { code?: string; id?: s
     if (game.status !== "lobby") throw new GameError("Bu oyun başlamış, artık katılınamaz.");
     const count = await c.query<{ n: string }>("SELECT count(*) AS n FROM game_players WHERE game_id = $1", [game.id]);
     if (Number(count.rows[0].n) >= game.max_players) throw new GameError("Oyun dolu.");
-    await c.query("INSERT INTO game_players (game_id, user_id) VALUES ($1, $2)", [game.id, userId]);
+    const team = await pickTeam(c, game);
+    await c.query("INSERT INTO game_players (game_id, user_id, team) VALUES ($1, $2, $3)", [game.id, userId, team]);
     await c.query("UPDATE games SET version = version + 1, updated_at = now() WHERE id = $1", [game.id]);
     return game.id;
   });
@@ -142,13 +179,28 @@ export async function startLobbyGame(userId: string, gameId: string) {
     if (!game) throw new GameError("Oyun bulunamadı.");
     if (game.host_id !== userId) throw new GameError("Oyunu yalnızca kuran kişi başlatabilir.");
     if (game.status !== "lobby") throw new GameError("Oyun zaten başladı.");
-    const members = await c.query<{ user_id: string; username: string }>(
-      `SELECT gp.user_id, u.username FROM game_players gp JOIN users u ON u.id = gp.user_id
+    const members = await c.query<{ user_id: string; username: string; team: number | null }>(
+      `SELECT gp.user_id, u.username, gp.team FROM game_players gp JOIN users u ON u.id = gp.user_id
        WHERE gp.game_id = $1 ORDER BY gp.joined_at`,
       [gameId],
     );
     if (members.rows.length < MIN_PLAYERS) throw new GameError("Başlatmak için en az 2 oyuncu gerekli.");
-    const state = startGame(members.rows.map((m) => ({ userId: m.user_id, username: m.username })));
+    const ts = game.team_size;
+    if (ts) {
+      if (members.rows.length !== ts * 2) {
+        throw new GameError(`${ts}v${ts} oyun için tam ${ts * 2} oyuncu gerekli (şu an ${members.rows.length}).`);
+      }
+      const counts = [0, 1].map((t) => members.rows.filter((m) => m.team === t).length);
+      if (counts[0] !== ts || counts[1] !== ts) {
+        throw new GameError(`Takımlar eşit değil (Mavi ${counts[0]}, Turuncu ${counts[1]}). Birinin takım değiştirmesi gerekiyor.`);
+      }
+    }
+    const state = startGame(
+      members.rows.map((m) => ({ userId: m.user_id, username: m.username, team: ts ? m.team : null })),
+      undefined,
+      undefined,
+      ts ?? null,
+    );
     await c.query(
       "UPDATE games SET state = $1, status = 'active', version = version + 1, updated_at = now() WHERE id = $2",
       [JSON.stringify(state), gameId],
@@ -293,6 +345,7 @@ export async function gameView(gameId: string, userId: string) {
     validation: row.validation,
     turnSeconds: row.turn_seconds,
     isPublic: row.is_public,
+    teamSize: row.team_size,
     version: row.version,
     serverNow: Date.now(),
   };
@@ -302,13 +355,14 @@ export async function gameView(gameId: string, userId: string) {
     return {
       ...base,
       isMember: members.some((m) => m.user_id === userId),
-      lobby: members.map((m) => ({ userId: m.user_id, username: m.username })),
+      lobby: members.map((m) => ({ userId: m.user_id, username: m.username, team: m.team })),
       game: null,
     };
   }
 
   const s = row.state;
   const seat = seatOf(s, userId);
+  const myTeam = seat >= 0 ? s.players[seat].team : null;
   return {
     ...base,
     isMember: seat >= 0,
@@ -321,6 +375,8 @@ export async function gameView(gameId: string, userId: string) {
       turnStartedAt: s.turnStartedAt,
       moveNo: s.moveNo,
       mySeat: seat,
+      myTeam,
+      teamScores: s.teamSize ? teamScores(s) : null,
       myRack: seat >= 0 ? s.players[seat].rack : [],
       canChallenge: seat >= 0 && canChallenge(s, seat),
       players: s.players.map((p, i) => ({
@@ -330,8 +386,9 @@ export async function gameView(gameId: string, userId: string) {
         score: p.score,
         rackCount: p.rack.length,
         left: p.left,
-        // Oyun bitince kalan taşlar herkese gösterilir.
-        rack: s.finished ? p.rack : undefined,
+        team: p.team ?? null,
+        // Oyun bitince kalan taşlar herkese gösterilir; takım modunda takım arkadaşları birbirinin rafını görür.
+        rack: s.finished || (s.teamSize && myTeam !== null && p.team === myTeam && i !== seat) ? p.rack : undefined,
       })),
       lastPlay: s.lastPlay
         ? {
@@ -356,16 +413,16 @@ export type GameView = Awaited<ReturnType<typeof gameView>>;
 export async function listGames(userId: string) {
   const mine = await q<{
     id: string; code: string; status: GameStatus; max_players: number; state: GameState | null;
-    updated_at: string; players: number; host_id: string;
+    updated_at: string; players: number; host_id: string; team_size: number | null;
   }>(
-    `SELECT g.id, g.code, g.status, g.max_players, g.state, g.updated_at, g.host_id,
+    `SELECT g.id, g.code, g.status, g.max_players, g.state, g.updated_at, g.host_id, g.team_size,
             (SELECT count(*)::int FROM game_players x WHERE x.game_id = g.id) AS players
      FROM games g JOIN game_players gp ON gp.game_id = g.id
      WHERE gp.user_id = $1 ORDER BY g.updated_at DESC LIMIT 50`,
     [userId],
   );
-  const open = await q<{ id: string; code: string; max_players: number; validation: string; turn_seconds: number | null; host: string; players: number }>(
-    `SELECT g.id, g.code, g.max_players, g.validation, g.turn_seconds, u.username AS host,
+  const open = await q<{ id: string; code: string; max_players: number; validation: string; turn_seconds: number | null; team_size: number | null; host: string; players: number }>(
+    `SELECT g.id, g.code, g.max_players, g.validation, g.turn_seconds, g.team_size, u.username AS host,
             (SELECT count(*)::int FROM game_players x WHERE x.game_id = g.id) AS players
      FROM games g JOIN users u ON u.id = g.host_id
      WHERE g.status = 'lobby' AND g.is_public = true
@@ -383,8 +440,10 @@ export async function listGames(userId: string) {
         code: g.code,
         status: g.status,
         maxPlayers: g.max_players,
+        teamSize: g.team_size,
+        teamScores: s && s.teamSize ? teamScores(s) : null,
         playerCount: s ? s.players.length : g.players,
-        players: s ? s.players.map((p) => ({ username: p.username, score: p.score, left: p.left })) : [],
+        players: s ? s.players.map((p) => ({ username: p.username, score: p.score, left: p.left, team: p.team ?? null })) : [],
         myTurn: !!s && !s.finished && s.turn === seat,
         turnName: s && !s.finished ? s.players[s.turn]?.username : null,
         iWon: !!s?.finished && (s.winners ?? []).includes(seat),
