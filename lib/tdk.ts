@@ -10,7 +10,7 @@ import { toLowerTr } from "./game/constants";
 
 const TDK_URL = "https://sozluk.gov.tr/gts?ara=";
 /** Filtre kuralları değişince artırılır; eski önbellek kayıtları yeniden kontrol edilir. */
-const RULES_VERSION = 5;
+const RULES_VERSION = 6;
 const memoryCache = new Map<string, boolean>();
 
 export class TdkUnavailableError extends Error {
@@ -29,8 +29,7 @@ interface TdkEntry {
 
 /** "Türk alfabesinin yedinci harfinin adı, okunuşu" gibi harf adı anlamları. */
 const LETTER_NAME = /alfabesinin .*harfinin adı/i;
-/** Batı dillerinden alınma kelimeler (TDK "lisan" alanı). */
-const WESTERN_ORIGIN = /^(İngilizce|Fransızca|Almanca|İtalyanca|İspanyolca|Portekizce|Latince|Yunanca|Rusça|Felemenkçe|Macarca|Lehçe)/;
+
 
 /** â, î, û gibi şapkalı harfleri düzleştirir: "kâr" → "kar". */
 function flatten(s: string): string {
@@ -48,11 +47,7 @@ export function isAcceptedEntry(entry: TdkEntry, word: string): boolean {
   const meanings = (entry.anlamlarListe ?? []).map((a) => (a.anlam ?? "").trim()).filter(Boolean);
   // Sadece harf adı olan maddeler (fe, ce, je, pe…) kelime sayılmaz. "ve" gibi başka anlamı olanlar ayrı madde olarak geçer.
   if (meanings.length > 0 && meanings.every((m) => LETTER_NAME.test(m))) return false;
-  // Batı dillerinden gelip TDK'nın tek anlam olarak Türkçe karşılığını gösterdiği kelimeler (fut → "► ayak").
-  // "futbol", "tren", "otobüs" gibi kendi tanımı olan alıntı kelimeler kabul edilmeye devam eder.
-  if (WESTERN_ORIGIN.test((entry.lisan ?? "").trim()) && meanings.length > 0 && meanings.every((m) => m.startsWith("►"))) {
-    return false;
-  }
+  // Alıntı kelimeler, TDK sadece Türkçe karşılığa yönlendirse bile kabul edilir (akrobat → "► cambaz", aft → "► pamukçuk").
   return flatten(madde) === word;
 }
 

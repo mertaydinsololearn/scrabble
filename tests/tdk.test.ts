@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isAcceptedEntry } from "../lib/tdk";
 
-// fe, Fe, ve, fut, kâr, futbol, tren, jale, mektep: sozluk.gov.tr/gts yanıtlarından (kısaltılmış). kâinat ve "örnek": varsayımsal örnekler.
+// fe, Fe, ve, fut, kâr, futbol, tren, jale, mektep, akrobat, aft: sozluk.gov.tr/gts yanıtlarından (kısaltılmış). kâinat ve "örnek": varsayımsal örnekler.
 const fe = { madde: "fe", ozel_mi: "0", lisan: "", anlamlarListe: [{ anlam: "Türk alfabesinin yedinci harfinin adı, okunuşu" }] };
 const feSymbol = { madde: "Fe", ozel_mi: "0", lisan: "", anlamlarListe: [{ anlam: "Demir elementinin simgesi" }] };
 const veLetter = { madde: "ve", ozel_mi: "0", lisan: "", anlamlarListe: [{ anlam: "Türk alfabesinin yirmi yedinci harfinin adı, okunuşu" }] };
@@ -39,8 +39,12 @@ describe("TDK filtreleri", () => {
   it("kimyasal simge (büyük harfli) reddedilir", () => {
     expect(isAcceptedEntry(feSymbol, "fe")).toBe(false);
   });
-  it("Batı kökenli, sadece Türkçe karşılığa yönlendiren kelime reddedilir", () => {
-    expect(isAcceptedEntry(fut, "fut")).toBe(false);
+  it("sadece Türkçe karşılığa yönlendiren alıntı kelimeler de kabul edilir", () => {
+    expect(isAcceptedEntry(fut, "fut")).toBe(true);
+    const akrobat = { madde: "akrobat", ozel_mi: "0", lisan: "Fransızca acrobate", anlamlarListe: [{ anlam: "► cambaz" }] };
+    const aft = { madde: "aft", ozel_mi: "0", lisan: "Fransızca aphte", anlamlarListe: [{ anlam: "► pamukçuk" }] };
+    expect(isAcceptedEntry(akrobat, "akrobat")).toBe(true);
+    expect(isAcceptedEntry(aft, "aft")).toBe(true);
   });
   it("eskimiş kelimeler (örnek cümlesi olsun olmasın) kabul edilir", () => {
     expect(isAcceptedEntry(jale, "jale")).toBe(true);
