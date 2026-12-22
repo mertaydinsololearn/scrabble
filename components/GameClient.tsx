@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GameView } from "@/lib/games";
-import { ALPHABET, BLANK, LETTER_DISTRIBUTION, PREMIUMS, REACTIONS, TEAM_NAMES, letterValue } from "@/lib/game/constants";
+import { ALPHABET, BLANK, BOARD_SIZE, LETTER_DISTRIBUTION, PREMIUMS, REACTIONS, TEAM_NAMES, isLetter, letterValue, toUpperTr } from "@/lib/game/constants";
 import { analyzePlay } from "@/lib/game/engine";
 import type { Board as BoardT, Placement } from "@/lib/game/types";
 import ChatPanel, { aggregateReactions, type ChatRow } from "./ChatPanel";
@@ -395,7 +395,9 @@ function PlayView({
   alerts: Alerts;
 }) {
   const rack = game.myRack;
-  const rackKey = rack.join(",") + "|" + game.moveNo;
+  // Yalnızca kendi rafım değişince (hamle, değiştirme, itiraz) yerel taşlar sıfırlanır; başkalarının hamlesi
+  // sıra dışında yapılan denemeleri silmez.
+  const rackKey = rack.join(",");
 
   const [pending, setPending] = useState<Pending[]>([]);
   const [order, setOrder] = useState<number[]>(() => rack.map((_, i) => i));
@@ -405,6 +407,11 @@ function PlayView({
   const [blankAt, setBlankAt] = useState<{ r: number; c: number; rackIdx: number } | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [showBag, setShowBag] = useState(false);
+  // Klavye ile yazma: tıklanan kare imleç olur, yazılan harf raftan alınıp oraya konur.
+  const [cursor, setCursor] = useState<{ r: number; c: number; dir: "h" | "v"; end?: boolean } | null>(null);
+  const [kbNotice, setKbNotice] = useState<{ text: string; warn: boolean } | null>(null);
+  const kbInput = useRef<HTMLInputElement>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Raf değişince (hamle yapıldı / taş çekildi) yerel seçimleri sıfırla.
   const lastRackKey = useRef(rackKey);
@@ -416,6 +423,7 @@ function PlayView({
       setSelected(null);
       setExchangeMode(false);
       setExchangeSel([]);
+      setCursor(null);
     }
   }, [rackKey, rack]);
 
@@ -432,16 +440,46 @@ function PlayView({
     if (pending.length === 0) return null;
     try {
       const a = analyzePlay(game.board as BoardT, placements);
-      return { ok: true as const, text: `${a.words.map((w) => w.word).join(", ")} → ${a.score} puan${a.bingo ? " (+50 bonus dahil)" : ""}` };
+      return { ok: true as const, words: a.words, score: a.score, bingo: a.bingo, text: "" };
     } catch (e) {
       return { ok: false as const, text: (e as Error).message };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending, game.board]);
 
+  // Sıra bende değilken "Dene" butonu: dizilen kelimeleri TDK'dan kontrol eder. Taşlar ya da tahta
+  // değişince sonuç geçersiz olur ve gizlenir.
+  const checkKey = preview?.ok ? `${game.moveNo}|${JSON.stringify(placements)}` : "";
+  const [checkRaw, setCheck] = useState<{ key: string; state: "loading" | "done" | "error"; valid?: Record<string, boolean>; error?: string } | null>(null);
+  const check = !myTurn && checkRaw && checkRaw.key === checkKey ? checkRaw : null;
+
+  async function tryWord() {
+    if (!checkKey || myTurn) return;
+    const key = checkKey;
+    setCheck({ key, state: "loading" });
+    try {
+      const r = await api<{ words: { word: string; valid: boolean }[] }>(`/api/games/${view.id}/check`, { placements });
+      const valid: Record<string, boolean> = {};
+      for (const w of r.words) valid[w.word] = w.valid;
+      setCheck((c) => (c && c.key === key ? { key, state: "done", valid } : c));
+    } catch (e) {
+      setCheck((c) => (c && c.key === key ? { key, state: "error", error: (e as Error).message } : c));
+    }
+  }
+
+
+  // Sıra bende olmasa da taş koyup kelime ve puan denemesi yapılabilir; sadece "Oyna" sırada açılır.
+  const mySeatPlayer = game.mySeat >= 0 ? game.players[game.mySeat] : null;
+  const canPlace = !!mySeatPlayer && !mySeatPlayer.left && !game.finished && !exchangeMode;
+
+  function flash(text: string, warn = true) {
+    setKbNotice({ text, warn });
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setKbNotice(null), 3000);
+  }
 
   function place(r: number, c: number, rackIdx: number) {
-    if (!myTurn || game.board[r][c] || pending.some((p) => p.r === r && p.c === c)) return;
+    if (!canPlace || game.board[r][c] || pending.some((p) => p.r === r && p.c === c)) return;
     const letter = rack[rackIdx];
     if (letter === undefined || usedIdx.has(rackIdx)) return;
     if (letter === BLANK) {
@@ -457,9 +495,112 @@ function PlayView({
     const pi = pending.findIndex((p) => p.r === r && p.c === c);
     if (pi >= 0) {
       setPending((p) => p.filter((_, i) => i !== pi));
+      if (cursor) setCursor({ r, c, dir: cursor.dir });
       return;
     }
-    if (selected !== null) place(r, c, selected);
+    if (selected !== null) {
+      place(r, c, selected);
+      return;
+    }
+    if (!canPlace) return;
+    // Aynı kareye tekrar tıklamak yazma yönünü değiştirir (→ / ↓).
+    if (cursor && cursor.r === r && cursor.c === c) setCursor({ r, c, dir: cursor.dir === "h" ? "v" : "h" });
+    else setCursor({ r, c, dir: cursor?.dir ?? "h" });
+    kbInput.current?.focus({ preventScroll: true });
+  }
+
+  const inBounds = (r: number, c: number) => r >= 0 && c >= 0 && r < BOARD_SIZE && c < BOARD_SIZE;
+  const step = (dir: "h" | "v", r: number, c: number, d: number) => (dir === "h" ? [r, c + d] : [r + d, c]) as [number, number];
+
+  function typeLetter(raw: string) {
+    if (!cursor || !canPlace) return;
+    const L = toUpperTr(raw);
+    if (!isLetter(L)) return;
+    if (cursor.end) {
+      flash("Tahtanın kenarına geldin.");
+      return;
+    }
+    // Tahtadaki dolu kareleri atla.
+    let [r, c] = [cursor.r, cursor.c];
+    while (inBounds(r, c) && game.board[r][c]) [r, c] = step(cursor.dir, r, c, 1);
+    if (!inBounds(r, c)) {
+      flash("Tahtanın kenarına geldin.");
+      return;
+    }
+    // Bu karede bekleyen bir taş varsa onu rafa geri koyup yerine yenisini koy.
+    const rest = pending.filter((p) => !(p.r === r && p.c === c));
+    const used = new Set(rest.map((p) => p.rackIdx));
+    let idx = rack.findIndex((t, i) => t === L && !used.has(i));
+    let blank = false;
+    if (idx < 0) {
+      idx = rack.findIndex((t, i) => t === BLANK && !used.has(i));
+      if (idx < 0) {
+        flash(`Rafında ${L} harfi yok.`);
+        return;
+      }
+      blank = true;
+      flash(`Rafında ${L} yok, jokeri ${L} olarak koydum.`, false);
+    }
+    setPending([...rest, { r, c, l: L, b: blank, rackIdx: idx }]);
+    setSelected(null);
+    let [nr, nc] = step(cursor.dir, r, c, 1);
+    while (inBounds(nr, nc) && game.board[nr][nc]) [nr, nc] = step(cursor.dir, nr, nc, 1);
+    setCursor(inBounds(nr, nc) ? { r: nr, c: nc, dir: cursor.dir } : { r, c, dir: cursor.dir, end: true });
+  }
+
+  function backspace() {
+    if (!cursor) return;
+    if (cursor.end || pending.some((p) => p.r === cursor.r && p.c === cursor.c)) {
+      setPending((p) => p.filter((t) => !(t.r === cursor.r && t.c === cursor.c)));
+      setCursor({ r: cursor.r, c: cursor.c, dir: cursor.dir });
+      return;
+    }
+    let [r, c] = step(cursor.dir, cursor.r, cursor.c, -1);
+    while (inBounds(r, c) && game.board[r][c]) [r, c] = step(cursor.dir, r, c, -1);
+    if (!inBounds(r, c)) return;
+    setPending((p) => p.filter((t) => !(t.r === r && t.c === c)));
+    setCursor({ r, c, dir: cursor.dir });
+  }
+
+  function onKbKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (!cursor) return;
+    const move = (dr: number, dc: number, dir: "h" | "v") => {
+      e.preventDefault();
+      const r = cursor.r + dr, c = cursor.c + dc;
+      if (inBounds(r, c)) setCursor({ r, c, dir });
+    };
+    switch (e.key) {
+      case "ArrowRight": return move(0, 1, "h");
+      case "ArrowLeft": return move(0, -1, "h");
+      case "ArrowDown": return move(1, 0, "v");
+      case "ArrowUp": return move(-1, 0, "v");
+      case "Backspace":
+        e.preventDefault();
+        return backspace();
+      case "Escape":
+        e.preventDefault();
+        setCursor(null);
+        kbInput.current?.blur();
+        return;
+      case " ":
+        e.preventDefault();
+        setCursor({ ...cursor, dir: cursor.dir === "h" ? "v" : "h", end: false });
+        return;
+      case "Enter":
+        e.preventDefault();
+        if (myTurn && !busy && pending.length > 0 && preview?.ok) submitPlay();
+        else if (!myTurn && preview?.ok) tryWord();
+        return;
+    }
+  }
+
+  // Mobil klavyeler tuş olayı göndermeyebilir: girdi kutusunda hep bir boşluk tutulur,
+  // silinirse geri tuşu, yeni karakter gelirse harf sayılır.
+  function onKbInput(e: React.FormEvent<HTMLInputElement>) {
+    const v = e.currentTarget.value;
+    if (v.length === 0) backspace();
+    else for (const ch of v.replace(/^ /, "")) if (ch !== " ") typeLetter(ch);
+    e.currentTarget.value = " ";
   }
 
   function onRackClick(idx: number) {
@@ -559,6 +700,21 @@ function PlayView({
           </span>
         </div>
         <div className="board-wrap">
+          <input
+            ref={kbInput}
+            className="kb-input"
+            type="text"
+            defaultValue=" "
+            inputMode="text"
+            autoCapitalize="off"
+            autoCorrect="off"
+            autoComplete="off"
+            spellCheck={false}
+            aria-label="Harf yaz"
+            onKeyDown={onKbKeyDown}
+            onInput={onKbInput}
+            onBlur={() => setTimeout(() => document.activeElement !== kbInput.current && setCursor(null), 150)}
+          />
           <div className="board">
             {game.board.map((row, r) =>
               row.map((cell, c) => {
@@ -568,10 +724,10 @@ function PlayView({
                 return (
                   <div
                     key={key}
-                    className={`cell ${prem ?? ""} ${dragOver === key ? "drop-target" : ""}`}
+                    className={`cell ${prem ?? ""} ${dragOver === key ? "drop-target" : ""} ${cursor && cursor.r === r && cursor.c === c ? "cursor" : ""}`}
                     onClick={() => onCellClick(r, c)}
                     onDragOver={(e) => {
-                      if (myTurn && !cell) {
+                      if (canPlace && !cell) {
                         e.preventDefault();
                         setDragOver(key);
                       }
@@ -585,6 +741,11 @@ function PlayView({
                         <span className="l">{cell.l}</span>
                         <span className="v">{cell.b ? "" : letterValue(cell.l)}</span>
                       </div>
+                    )}
+                    {cursor && cursor.r === r && cursor.c === c && (
+                      <span className="cursor-arrow" aria-hidden>
+                        {cursor.dir === "h" ? "▶" : "▼"}
+                      </span>
                     )}
                     {pend && (
                       <div
@@ -607,6 +768,7 @@ function PlayView({
           <span><i style={{ background: "var(--dw)" }} />K×2 kelime 2 katı</span>
           <span><i style={{ background: "var(--tl)" }} />H×3 harf 3 katı</span>
           <span><i style={{ background: "var(--dl)" }} />H×2 harf 2 katı</span>
+          <span className="kb-hint">Klavye: bir kareye tıkla ve yaz · boşluk yön değiştirir · ⌫ siler · Enter oynar (sıran değilse dener) · Esc bırakır</span>
         </div>
       </div>
 
@@ -650,7 +812,7 @@ function PlayView({
                     key={idx}
                     className={`rack-tile ${selected === idx ? "selected" : ""} ${exchangeSel.includes(idx) ? "exchange" : ""}`}
                     onClick={() => onRackClick(idx)}
-                    draggable={myTurn && !exchangeMode}
+                    draggable={canPlace}
                     onDragStart={(e) => e.dataTransfer.setData("text/plain", `rack:${idx}`)}
                     aria-label={rack[idx] === BLANK ? "Joker" : rack[idx]}
                   >
@@ -664,12 +826,41 @@ function PlayView({
             <div className="preview">
               {exchangeMode ? (
                 <span>Değiştirmek istediğin taşlara dokun ({exchangeSel.length} seçili). Torbada {game.bagCount} taş var.</span>
-              ) : preview ? (
-                <span className={preview.ok ? "good" : "bad"}>{preview.text}</span>
+              ) : kbNotice ? (
+                <span className={kbNotice.warn ? "bad" : "muted"}>{kbNotice.text}</span>
+              ) : preview && !preview.ok ? (
+                <span className="bad">{preview.text}</span>
+              ) : preview && preview.ok ? (
+                <span className="try-words">
+                  {preview.words.map((w, i) => {
+                    const v = check?.state === "done" ? check.valid?.[w.word] : undefined;
+                    return (
+                      <span key={i} className={`try-word ${v === true ? "ok" : v === false ? "no" : ""}`}>
+                        {w.word} <small>({w.score})</small>
+                        {v === true && " ✓"}
+                        {v === false && " ✗"}
+                      </span>
+                    );
+                  })}
+                  <span className="good">
+                    → {preview.score} puan{preview.bingo ? " (+50 bonus dahil)" : ""}
+                  </span>
+                  {!myTurn && (
+                    <span className="muted">
+                      {" "}
+                      · deneme
+                      {!check && ": geçerli mi görmek için Dene'ye bas"}
+                      {check?.state === "loading" && ": TDK'ya soruluyor…"}
+                      {check?.state === "done" &&
+                        (Object.values(check.valid ?? {}).every(Boolean) ? ": kelimeler geçerli" : ": geçersiz kelime var")}
+                      {check?.state === "error" && `: kontrol edilemedi (${check.error})`}
+                    </span>
+                  )}
+                </span>
               ) : myTurn ? (
-                <span className="muted">Rafından bir taş seç, sonra tahtada bir kareye dokun (ya da sürükle).</span>
+                <span className="muted">Taş seçip kareye dokun, sürükle ya da kareye tıklayıp klavyeyle yaz.</span>
               ) : (
-                <span className="muted">Sıra {current?.username} oyuncusunda.</span>
+                <span className="muted">Sıra {current?.username} oyuncusunda. Bu arada taşları dizip kelime deneyebilirsin.</span>
               )}
             </div>
 
@@ -692,9 +883,20 @@ function PlayView({
                 </>
               ) : (
                 <>
-                  <button className="btn" disabled={!myTurn || busy || pending.length === 0 || !preview?.ok} onClick={submitPlay}>
-                    {busy ? "Kontrol ediliyor…" : "Oyna"}
-                  </button>
+                  {myTurn ? (
+                    <button className="btn" disabled={busy || pending.length === 0 || !preview?.ok} onClick={submitPlay}>
+                      {busy ? "Kontrol ediliyor…" : "Oyna"}
+                    </button>
+                  ) : (
+                    <button
+                      className="btn try"
+                      disabled={!preview?.ok || check?.state === "loading"}
+                      onClick={tryWord}
+                      title="Sıra sende değilken dizdiğin kelimeyi TDK'dan kontrol eder ve puanını gösterir"
+                    >
+                      {check?.state === "loading" ? "Bakılıyor…" : "Dene"}
+                    </button>
+                  )}
                   <button className="btn secondary" disabled={pending.length === 0} onClick={() => setPending([])}>
                     Geri al
                   </button>

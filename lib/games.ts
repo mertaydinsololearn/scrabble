@@ -454,3 +454,30 @@ export async function listGames(userId: string) {
     open: open.filter((g) => g.players < g.max_players),
   };
 }
+
+/**
+ * Deneme kontrolü: sıra oyuncuda değilken dizdiği taşların oluşturduğu kelimeleri ve puanı hesaplar,
+ * kelimeleri TDK'dan kontrol eder. Oyun durumunu değiştirmez.
+ */
+export async function checkPlacements(userId: string, gameId: string, rawPlacements: unknown) {
+  const placements = parsePlacements(rawPlacements);
+  const row = await loadGame(gameId);
+  if (!row.state || row.status !== "active") throw new GameError("Oyun aktif değil.");
+  const seat = seatOf(row.state, userId);
+  if (seat < 0 || row.state.players[seat].left) throw new GameError("Bu oyunda oyuncu değilsin.");
+  // Denemede yalnızca kendi rafındaki taşlar kullanılabilir (sözlüğü serbestçe sorgulamaya izin verme).
+  const rack = [...row.state.players[seat].rack];
+  for (const p of placements) {
+    const i = rack.indexOf(p.b ? "?" : p.l);
+    if (i < 0) throw new GameError("Rafında olmayan bir taş kullanamazsın.");
+    rack.splice(i, 1);
+  }
+  const analysis = analyzePlay(row.state.board, placements);
+  const invalid = new Set(await findInvalidWords(analysis.words.map((w) => w.word)));
+  return {
+    words: analysis.words.map((w) => ({ word: w.word, score: w.score, valid: !invalid.has(w.word) })),
+    score: analysis.score,
+    bingo: analysis.bingo,
+    moveNo: row.state.moveNo,
+  };
+}
