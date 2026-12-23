@@ -172,8 +172,16 @@ main.page.game-page { max-width: 1400px; padding-top: 14px; }
 .tile .l { font-size: 3.5cqw; font-weight: 800; line-height: 1; transform: translateY(-0.15cqw); }
 .tile .v { position: absolute; right: 0.5cqw; bottom: 0.55cqw; font-size: 1.45cqw; font-weight: 700; }
 .tile.blank .l { color: #9b5a00; }
-.tile.pending { background: var(--pending); box-shadow: inset 0 -0.45cqw 0 #d9a91f; }
-.tile.last { background: #fbe3a0; box-shadow: inset 0 -0.45cqw 0 var(--tile-edge), inset 0 0 0 0.3cqw #f0a800; }
+/* Son oynanan hamle: yeşil (henüz oynanmamış kendi taşların sarı kalır). */
+.tile.last { background: #c9ecd2; color: #0f3d22; box-shadow: inset 0 -0.45cqw 0 #6fbf86, inset 0 0 0 0.3cqw #2f8f4e; }
+.tile.last .v { color: #1d5a35; }
+/* Tahtaya koyduğun ama henüz oynamadığın taşlar (sıra sende olsun olmasın): mor, kesik kenarlı. */
+.tile.pending {
+  background: #e4dbfb; color: #3b2a78;
+  box-shadow: inset 0 -0.45cqw 0 #b7a6ea;
+  outline: 0.3cqw dashed #7a5fc4; outline-offset: -0.3cqw;
+}
+.tile.pending.blank .l { color: #6a3fc4; }
 
 /* Raf */
 .rack-bar {
@@ -398,3 +406,23 @@ main.page.game-page { max-width: 1400px; padding-top: 14px; }
 .try-word.no { color: #b3261e; text-decoration: line-through; text-decoration-thickness: 1.5px; }
 .btn.try { background: #2e6c9a; }
 .btn.try:hover { background: #245a82; }
+.best-word { background: #fff8e1; border: 1px solid #ecd48a; border-radius: 8px; padding: 5px 8px; }
+
+/* Puan (Elo) */
+.rating-card { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.rating-big { font-size: 34px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.prov { font-size: 0.55em; color: var(--ink-2); margin-left: 2px; vertical-align: super; font-weight: 700; }
+.rating-trend { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.deltas { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.deltas span { padding: 1px 6px; border-radius: 99px; background: var(--paper-2); color: var(--ink-2); }
+.deltas .up { background: #dcf1e2; color: #1d6b3a; }
+.deltas .down { background: #fbe4e0; color: #a3321f; }
+.ranking { width: 100%; border-collapse: collapse; font-size: 15px; }
+.ranking th { text-align: left; font-size: 12.5px; color: var(--ink-2); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.ranking td { padding: 7px 8px; border-bottom: 1px solid var(--paper-2); }
+.ranking td.num, .ranking th:nth-child(3), .ranking th:nth-child(4) { text-align: right; font-variant-numeric: tabular-nums; }
+.ranking tr.me td { background: #fff8e1; font-weight: 700; }
+.rating-tag { font-size: 11.5px; font-weight: 700; color: var(--ink-2); background: var(--paper-2); border-radius: 99px; padding: 1px 6px; margin-left: 5px; font-variant-numeric: tabular-nums; }
+.rating-results { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 3px; font-size: 14px; }
+.rating-results .up { color: #1d6b3a; font-weight: 700; }
+.rating-results .down { color: #a3321f; font-weight: 700; }

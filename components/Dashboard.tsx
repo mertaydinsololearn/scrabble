@@ -43,9 +43,65 @@ export function turnLabel(s: number | null) {
   return TURN_OPTIONS.find((o) => o.value === s)?.label ?? "Süre yok";
 }
 
+interface MyRating {
+  rating: number;
+  ratedGames: number;
+  provisional: boolean;
+  rank: number | null;
+  history: { delta: number; after: number; players: number; teamSize: number | null; at: string }[];
+}
+
+function RatingCard({ me }: { me: MyRating }) {
+  const pts = [me.history.length ? me.history[0].after - me.history[0].delta : me.rating, ...me.history.map((h) => h.after)];
+  const min = Math.min(...pts);
+  const max = Math.max(...pts);
+  const W = 220;
+  const H = 44;
+  const path = pts
+    .map((v, i) => {
+      const x = pts.length === 1 ? W / 2 : (i / (pts.length - 1)) * W;
+      const y = max === min ? H / 2 : H - 4 - ((v - min) / (max - min)) * (H - 8);
+      return `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+  return (
+    <section className="card rating-card">
+      <div>
+        <div className="muted small">Puanın</div>
+        <div className="rating-big">
+          {me.rating}
+          {me.provisional && <span className="prov" title="İlk 15 oyunda puanın daha hızlı değişir">?</span>}
+        </div>
+        <div className="muted small">
+          {me.ratedGames === 0
+            ? "Henüz puanlı oyun oynamadın. Herkes 1200 ile başlar."
+            : `${me.rank}. sırada · ${me.ratedGames} puanlı oyun`}
+          {" · "}
+          <Link href="/siralama">Sıralama</Link>
+        </div>
+      </div>
+      {me.history.length > 0 && (
+        <div className="rating-trend">
+          <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} aria-label="Son oyunlardaki puan değişimi">
+            <path d={path} fill="none" stroke="var(--green-2)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+          </svg>
+          <div className="deltas">
+            {me.history.slice(-8).map((h, i) => (
+              <span key={i} className={h.delta > 0 ? "up" : h.delta < 0 ? "down" : ""}>
+                {h.delta > 0 ? `+${h.delta}` : h.delta}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function Dashboard() {
   const router = useRouter();
   const [mine, setMine] = useState<MyGame[]>([]);
+  const [me, setMe] = useState<MyRating | null>(null);
   const [open, setOpen] = useState<OpenGame[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +116,8 @@ export default function Dashboard() {
 
   const load = useCallback(async () => {
     try {
-      const r = await api<{ mine: MyGame[]; open: OpenGame[] }>("/api/games");
+      const r = await api<{ mine: MyGame[]; open: OpenGame[]; me: MyRating }>("/api/games");
+      setMe(r.me);
       setMine(r.mine);
       setOpen(r.open);
       setLoaded(true);
@@ -105,6 +162,7 @@ export default function Dashboard() {
   return (
     <div className="stack" style={{ gap: 16 }}>
       {error && <div className="error">{error}</div>}
+      {me && <RatingCard me={me} />}
       <div className="grid-2">
         <section className="card stack">
           <h2>Yeni oyun kur</h2>
@@ -247,6 +305,7 @@ export default function Dashboard() {
         {finished.length > 0 && (
           <>
             <h2 style={{ marginTop: 10 }}>Biten oyunlar</h2>
+            <p className="muted small" style={{ margin: "-6px 0 0" }}>Biten oyunlar 3 saat sonra otomatik silinir.</p>
             <ul className="game-list">
               {finished.slice(0, 10).map((g) => (
                 <li key={g.id}>

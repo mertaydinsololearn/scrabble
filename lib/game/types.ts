@@ -71,6 +71,14 @@ export interface LogEntry {
   moveNo?: number;
 }
 
+export interface BestWord {
+  word: string;
+  score: number;
+  /** Bu puanı alan oyuncular (eşitlikte birden fazla). */
+  seats: number[];
+  bonus: number;
+}
+
 export interface GameState {
   board: Board;
   bag: string[];
@@ -83,6 +91,13 @@ export interface GameState {
   /** Takım modunda takım başına oyuncu sayısı (2, 3, 4); bireysel oyunda null. */
   teamSize?: number | null;
   lastPlay: LastPlay | null;
+  /** Geçerli sayılan bütün kelime hamleleri (en iyi kelime bonusu için). */
+  plays?: { seat: number; moveNo: number; words: { word: string; score: number }[] }[];
+  /** Oyun sonunda en yüksek puanlı kelime bonusu. */
+  bestWord?: BestWord | null;
+  /** Oyun sonunda Elo puan değişimleri (koltuk sırasıyla); puanlanmadıysa null ve ratingNote dolu. */
+  ratingChanges?: { before: number; after: number; delta: number }[] | null;
+  ratingNote?: string | null;
   log: LogEntry[];
   finished: boolean;
   endReason?: string;

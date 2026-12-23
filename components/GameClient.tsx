@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GameView } from "@/lib/games";
-import { ALPHABET, BLANK, BOARD_SIZE, LETTER_DISTRIBUTION, PREMIUMS, REACTIONS, TEAM_NAMES, isLetter, letterValue, toUpperTr } from "@/lib/game/constants";
+import { ALPHABET, BEST_WORD_BONUS, BLANK, BOARD_SIZE, LETTER_DISTRIBUTION, PREMIUMS, REACTIONS, TEAM_NAMES, isLetter, letterValue, toUpperTr } from "@/lib/game/constants";
 import { analyzePlay } from "@/lib/game/engine";
 import type { Board as BoardT, Placement } from "@/lib/game/types";
 import ChatPanel, { aggregateReactions, type ChatRow } from "./ChatPanel";
@@ -240,7 +240,12 @@ function Lobby({
   const memberItem = (m: (typeof members)[number]) => (
     <li key={m.userId}>
       <span>
-        {m.username} {m.userId === view.hostId && <span className="badge">kurucu</span>}
+        {m.username}
+        <span className="rating-tag" title="Elo puanı">
+          {m.rating}
+          {m.provisional ? "?" : ""}
+        </span>{" "}
+        {m.userId === view.hostId && <span className="badge">kurucu</span>}
         {m.userId === userId && <span className="muted"> (sen)</span>}
       </span>
     </li>
@@ -281,6 +286,7 @@ function Lobby({
           )}
           <li>{view.validation === "challenge" ? "İtiraz usulü: sözlüğe yalnızca itiraz edilince bakılır" : "Otomatik kontrol: her kelime TDK sözlüğünden kontrol edilir"}</li>
           <li>Hamle süresi: {turnLabel(view.turnSeconds)}</li>
+          <li>Lobide 1 saat hiç hareket olmazsa (katılma, takım değiştirme, sohbet) lobi otomatik silinir.</li>
         </ul>
         {error && <div className="error">{error}</div>}
         {view.isMember ? (
@@ -656,6 +662,10 @@ function PlayView({
       <span>
         {!game.teamScores && game.winners.includes(i) && "🏆 "}
         {p.username}
+        <span className="rating-tag" title="Elo puanı">
+          {p.rating}
+          {p.provisional ? "?" : ""}
+        </span>
         {i === game.mySeat && <span className="muted"> (sen)</span>}
       </span>
       <span className="score">{p.score}</span>
@@ -768,6 +778,8 @@ function PlayView({
           <span><i style={{ background: "var(--dw)" }} />K×2 kelime 2 katı</span>
           <span><i style={{ background: "var(--tl)" }} />H×3 harf 3 katı</span>
           <span><i style={{ background: "var(--dl)" }} />H×2 harf 2 katı</span>
+          <span><i style={{ background: "#c9ecd2", boxShadow: "inset 0 0 0 2px #2f8f4e" }} />son hamle</span>
+          <span><i style={{ background: "#e4dbfb", boxShadow: "inset 0 0 0 2px #7a5fc4" }} />henüz oynanmamış taşların</span>
           <span className="kb-hint">Klavye: bir kareye tıkla ve yaz · boşluk yön değiştirir · ⌫ siler · Enter oynar (sıran değilse dener) · Esc bırakır</span>
         </div>
       </div>
@@ -965,7 +977,31 @@ function PlayView({
                   : game.winners.map((i) => game.players[i].username).join(", ")}
               </strong>
             </p>
+            {game.bestWord && (
+              <p style={{ margin: "0 0 6px" }}>
+                🏅 En yüksek puanlı kelime: <strong>{game.bestWord.word}</strong> ({game.bestWord.score}) — {game.bestWord.names.join(", ")}{" "}
+                <span className="pts">+{BEST_WORD_BONUS}</span>
+              </p>
+            )}
             <p className="muted small" style={{ margin: 0 }}>{game.endReason}</p>
+            {game.ratingChanges ? (
+              <ul className="rating-results">
+                {game.players
+                  .map((p, i) => ({ p, i, ch: game.ratingChanges![i] }))
+                  .sort((a, b) => b.ch.delta - a.ch.delta)
+                  .map(({ p, i, ch }) => (
+                    <li key={p.userId}>
+                      {p.username}
+                      {i === game.mySeat && <span className="muted"> (sen)</span>}: {ch.before} → <strong>{ch.after}</strong>{" "}
+                      <span className={ch.delta > 0 ? "up" : ch.delta < 0 ? "down" : ""}>
+                        ({ch.delta > 0 ? `+${ch.delta}` : ch.delta})
+                      </span>
+                    </li>
+                  ))}
+              </ul>
+            ) : (
+              game.ratingNote && <p className="muted small" style={{ margin: "8px 0 0" }}>{game.ratingNote}</p>
+            )}
             <p style={{ margin: "10px 0 0" }}>
               <Link href="/">Ana sayfaya dön</Link>
             </p>
@@ -1012,6 +1048,12 @@ function PlayView({
             ))
           ) : (
             <ul className="players">{game.players.map((p, i) => playerItem(p, i))}</ul>
+          )}
+          {game.bestWord && !game.finished && (
+            <p className="best-word small" style={{ margin: 0 }}>
+              🏅 En iyi kelime: <strong>{game.bestWord.word}</strong> ({game.bestWord.score}) · {game.bestWord.names.join(", ")}
+              <span className="muted"> — oyun sonunda +{BEST_WORD_BONUS}</span>
+            </p>
           )}
           {game.lastPlay && (
             <p className="muted small" style={{ margin: 0 }}>

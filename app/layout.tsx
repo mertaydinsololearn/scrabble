@@ -26,6 +26,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             Türkçe Scrabble
           </Link>
           <nav className="nav">
+            <Link href="/siralama">Sıralama</Link>
             <Link href="/kurallar">Kurallar</Link>
             {user ? (
               <>

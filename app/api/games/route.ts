@@ -1,9 +1,16 @@
+import { after } from "next/server";
 import { json, readBody, withUser } from "@/lib/api";
-import { createGame, listGames } from "@/lib/games";
+import { maybeCleanup } from "@/lib/cleanup";
+import { createGame, listGames, myRating } from "@/lib/games";
 import { ValidationMode } from "@/lib/game/types";
 
 export async function GET() {
-  return withUser(async (user) => json(await listGames(user.id)));
+  return withUser(async (user) => {
+    // Eski lobi ve oyunları yanıttan sonra arka planda temizle (en fazla saatte bir).
+    after(() => maybeCleanup().catch((e) => console.error("Temizlik hatası:", e)));
+    const [games, me] = await Promise.all([listGames(user.id), myRating(user.id)]);
+    return json({ ...games, me });
+  });
 }
 
 export async function POST(req: Request) {

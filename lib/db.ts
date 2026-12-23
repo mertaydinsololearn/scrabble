@@ -90,6 +90,28 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS chat_game_idx ON chat_messages (game_id, id);
+CREATE TABLE IF NOT EXISTS maintenance (
+  id TEXT PRIMARY KEY,
+  last_run TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS games_cleanup_idx ON games (status, updated_at);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS rating INT NOT NULL DEFAULT 1200;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS rated_games INT NOT NULL DEFAULT 0;
+ALTER TABLE games ADD COLUMN IF NOT EXISTS rated_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS rating_history (
+  id BIGSERIAL PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game_id TEXT NOT NULL,
+  rating_before INT NOT NULL,
+  rating_after INT NOT NULL,
+  delta INT NOT NULL,
+  players INT NOT NULL,
+  team_size INT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (game_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS rating_history_user_idx ON rating_history (user_id, id DESC);
+CREATE INDEX IF NOT EXISTS users_rating_idx ON users (rating DESC) WHERE rated_games > 0;
 `;
 
 /** Tabloları ilk istekte otomatik oluşturur (ayrı migration adımı gerekmez). */

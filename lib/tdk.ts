@@ -10,7 +10,7 @@ import { toLowerTr } from "./game/constants";
 
 const TDK_URL = "https://sozluk.gov.tr/gts?ara=";
 /** Filtre kuralları değişince artırılır; eski önbellek kayıtları yeniden kontrol edilir. */
-const RULES_VERSION = 6;
+export const RULES_VERSION = 6;
 const memoryCache = new Map<string, boolean>();
 
 export class TdkUnavailableError extends Error {

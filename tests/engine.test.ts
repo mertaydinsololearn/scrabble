@@ -146,7 +146,7 @@ describe("pas, değiştirme, itiraz, bitiş", () => {
     s = withRack(s, 1, ["J", "A"]); // 10 + 1
     s = applyPlay(s, 0, row("KAR", 7, 6), { challengeable: true }).state;
     expect(s.finished).toBe(true);
-    expect(s.players[0].score).toBe(6 + 11);
+    expect(s.players[0].score).toBe(6 + 11 + 10); // + en iyi kelime bonusu (tek kelime KAR)
     expect(s.players[1].score).toBe(-11);
     expect(s.winners).toEqual([0]);
   });
@@ -222,5 +222,60 @@ describe("takım modu", () => {
     s = applyLeave(s, 2);
     expect(s.finished).toBe(true);
     expect(s.winners!.sort()).toEqual([1, 3]);
+  });
+});
+
+describe("en yüksek puanlı kelime bonusu (+10)", () => {
+  function play(s: GameState, seat: number, rack: string[], pl: Placement[], challengeable = false) {
+    return applyPlay(withRack(s, seat, rack), seat, pl, { challengeable }).state;
+  }
+  const endByPasses = (s: GameState) => {
+    s.players.forEach((p) => (p.rack = []));
+    while (!s.finished) s = applyPass(s, s.turn);
+    return s;
+  };
+
+  it("en yüksek tek kelimeyi yazan +10 alır", () => {
+    let s = startGame(members(2), seeded());
+    s = play(s, 0, ["K", "A", "R", "E", "E", "E", "E"], row("KAR", 7, 6)); // KAR ×2 = 6
+    s = play(s, 1, ["A", "E", "E", "E", "E", "E", "E"], [{ r: 8, c: 6, l: "A", b: false }]); // dikey KA: 1 + (1×2, H×2) = 3
+    s = endByPasses(s);
+    expect(s.bestWord?.seats).toEqual([0]);
+    expect(s.bestWord?.score).toBe(6);
+    expect(s.log.some((l) => l.text.includes("En yüksek puanlı kelime"))).toBe(true);
+  });
+
+  it("eşitlikte iki oyuncu da +10 alır", () => {
+    let s = startGame(members(2), seeded());
+    s = play(s, 0, ["K", "A", "E", "E", "E", "E", "E"], row("KA", 7, 7)); // (1+1)×2 = 4
+    s = play(s, 1, ["K", "E", "E", "E", "E", "E", "E"], [{ r: 8, c: 8, l: "K", b: false }]); // AK dikey: H×2 (8,8) → 1 + 2 = 3
+    const before = s.players.map((p) => p.score);
+    s = endByPasses(s);
+    expect(s.bestWord?.seats).toEqual([0]);
+    expect(s.players[0].score).toBe(before[0] + 10);
+    // eşitlik senaryosu
+    let t = startGame(members(2), seeded());
+    t = play(t, 0, ["K", "A", "E", "E", "E", "E", "E"], row("KA", 7, 7));
+    t.plays!.push({ seat: 1, moveNo: 99, words: [{ word: "AK", score: 4 }] });
+    t = endByPasses(t);
+    expect(t.bestWord?.seats.sort()).toEqual([0, 1]);
+  });
+
+  it("itirazla geri alınan kelime sayılmaz", () => {
+    let s = startGame(members(2), seeded());
+    s = play(s, 0, ["Z", "Z", "A", "E", "E", "E", "E"], row("ZZA", 7, 6), true);
+    s = applyChallenge(s, 1, ["ZZA"]);
+    expect(s.plays).toEqual([]);
+    s = endByPasses(s);
+    expect(s.bestWord).toBeNull();
+  });
+
+  it("oyundan ayrılanın kelimesi sayılmaz", () => {
+    let s = startGame(members(3), seeded());
+    s = play(s, 0, ["Z", "Z", "A", "E", "E", "E", "E"], row("ZZA", 7, 6));
+    s = play(s, 1, ["K", "E", "E", "E", "E", "E", "E"], [{ r: 8, c: 8, l: "K", b: false }]);
+    s = applyLeave(s, 0);
+    s = endByPasses(s);
+    expect(s.bestWord?.seats).toEqual([1]);
   });
 });

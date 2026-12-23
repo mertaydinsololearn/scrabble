@@ -38,6 +38,7 @@ Kurallar `/kurallar` sayfasında da var.
 
 - Sıra kurası: herkes bir taş çeker, alfabe başına en yakın olan başlar, sıra buna göre belirlenir.
 - 7 taşın hepsini kullanmaya +50, ilk kelimede yıldız karesi ×2.
+- En iyi kelime bonusu: oyunun en yüksek puanlı tek kelimesini yazan(lar)a oyun sonunda +10 (bu uygulamaya özel kural).
 - Joker 0 puan; seçilen harf değiştirilemez.
 - İtiraz: kelime geçerliyse itiraz eden kelimenin puanı kadar kaybeder; geçersizse taşlar geri alınır ve oyuncu sırasını kaybeder. İtiraz, sıradaki oyuncu hamlesini yapana kadar yapılabilir.
 - Oyun sonu: torba boşken taşlarını bitiren olursa ya da herkes art arda iki kez pas geçerse biter; kalan taşlar düşülür, bitirene eklenir.
@@ -50,6 +51,31 @@ Kurallar `/kurallar` sayfasında da var.
 - **Çekimli kelimeler:** TDK'da yalnızca sözlük maddeleri olduğundan "kalemler", "geldi" gibi çekimli biçimler geçersiz sayılır. Kurallardaki "sözlükte bulunan her kelime kabul edilir" maddesine uygun.
 - **Şifre sıfırlama yok:** E-posta alınmadığı için unutulan şifre kurtarılamaz.
 - **Gerçek zamanlılık:** Oyun ekranı 2,5 saniyede bir sunucuyu yoklar (sekme arka plandayken 8 saniyede bir). Ek bir servis gerekmez.
+
+## Puan (Elo)
+
+Bütün oyunlar puanlıdır (`lib/rating.ts`). Herkes 1200 ile başlar; ilk 15 oyunda K = 40, sonra K = 20.
+Sadece kazanma/beraberlik/kaybetme sayılır.
+
+- 2 oyuncu: klasik Elo.
+- 3–10 oyuncu: bitiş sırasına göre ikili karşılaşmalar; toplam, rakip sayısına bölünür.
+- Takım oyunu: takımın kayıtlı puanı yok. Kazanan takımın her oyuncusu kazanır, kaybedenin her oyuncusu kaybeder;
+  beklenen sonuç iki takımın oyuncularının ortalama puanından hesaplanır, her oyuncu kendi K'sıyla.
+- Oyundan ayrılan, oyunda kalanların hepsine karşı kaybetmiş sayılır. 4'ten az kelime oynanan oyunlar puanlanmaz.
+- Puanlar oyun bittiği anda bir kez işlenir; `rating_history` tablosu oyunlar silinse de kalır.
+
+## Otomatik temizlik
+
+Veritabanı kendiliğinden temizlenir; ayrı bir zamanlanmış görev (cron) gerekmez. Birisi ana sayfayı açtığında,
+yanıt gönderildikten sonra arka planda ve en fazla 15 dakikada bir kez çalışır (`lib/cleanup.ts`):
+
+- Başlatılmamış lobiler: 1 saat hiç hareket olmazsa (katılma, takım değiştirme ve sohbet hareket sayılır)
+- Biten oyunlar: bittikten 3 saat sonra
+- Terk edilmiş oyunlar (30 gün hiç hamle yapılmamış): 30 gün sonra
+- Silinen oyunların oyuncu kayıtları, sohbet mesajları ve tepkileri de birlikte silinir. Kullanıcı hesaplarına dokunulmaz.
+- Eski kurallarla kaydedilmiş kelime kontrol sonuçları
+
+Süreleri değiştirmek için `lib/cleanup.ts` dosyasının başındaki sayıları düzenlemen yeterli.
 
 ## Proje yapısı
 

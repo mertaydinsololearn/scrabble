@@ -9,6 +9,7 @@ import {
   applyPass,
   applyPlay,
   applyTimeouts,
+  bestWordOf,
   canChallenge,
   playWouldEndGame,
   startGame,
@@ -16,6 +17,7 @@ import {
 } from "./game/engine";
 import { GameError, GameState, Placement, ValidationMode } from "./game/types";
 import { findInvalidWords } from "./tdk";
+import { MIN_PLAYS_FOR_RATING, PROVISIONAL_GAMES, applyFloor, isRatedGame, ratingChanges } from "./rating";
 
 export type GameStatus = "lobby" | "active" | "finished";
 
@@ -29,6 +31,7 @@ interface GameRow {
   turn_seconds: number | null;
   is_public: boolean;
   team_size: number | null;
+  rated_at: string | null;
   state: GameState | null;
   version: number;
   created_at: string;
@@ -74,7 +77,13 @@ async function mutateState(
        WHERE id = $3 AND version = $4 RETURNING *`,
       [JSON.stringify(next), status, id, row.version],
     );
-    if (updated[0]) return updated[0];
+    if (updated[0]) {
+      // Oyun bittiyse Elo puanlarını hemen işle (başarısız olursa bir sonraki görüntülemede tekrar denenir).
+      if (updated[0].status === "finished" && !updated[0].rated_at) {
+        await applyRatings(id).catch((e) => console.error("Puan hesaplama hatası:", e));
+      }
+      return updated[0];
+    }
   }
   throw new GameError("Oyun aynı anda güncellendi, lütfen tekrar dene.");
 }
@@ -333,9 +342,68 @@ export async function tickTimeouts(gameId: string) {
 // İstemciye gönderilen görünüm (rakiplerin rafları gizli)
 // ---------------------------------------------------------------------------
 
+/**
+ * Biten oyunun Elo puanlarını bir kez işler. games.rated_at ve rating_history'deki tekil kayıt
+ * sayesinde aynı oyun iki kez puanlanamaz.
+ */
+export async function applyRatings(gameId: string) {
+  await tx(async (c) => {
+    const g = await c.query<GameRow>("SELECT * FROM games WHERE id = $1 FOR UPDATE", [gameId]);
+    const game = g.rows[0];
+    if (!game || game.status !== "finished" || game.rated_at || !game.state) return;
+    const s = game.state;
+    if (!isRatedGame(s)) {
+      s.ratingChanges = null;
+      s.ratingNote = `Bu oyun puanları değiştirmedi: ${MIN_PLAYS_FOR_RATING}'ten az kelime oynandı.`;
+      await c.query("UPDATE games SET rated_at = now(), state = $1, version = version + 1 WHERE id = $2", [JSON.stringify(s), gameId]);
+      return;
+    }
+    const ids = s.players.map((p) => p.userId);
+    const u = await c.query<{ id: string; rating: number; rated_games: number }>(
+      "SELECT id, rating, rated_games FROM users WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+      [ids],
+    );
+    const byId = new Map(u.rows.map((r) => [r.id, r]));
+    const inputs = s.players.map((p) => ({
+      rating: byId.get(p.userId)?.rating ?? 1200,
+      ratedGames: byId.get(p.userId)?.rated_games ?? 0,
+      score: p.score,
+      left: p.left,
+      team: p.team,
+    }));
+    const deltas = ratingChanges(inputs, s.winners ?? [], !!s.teamSize);
+    s.ratingChanges = [];
+    for (let i = 0; i < s.players.length; i++) {
+      const before = inputs[i].rating;
+      const after = applyFloor(before + deltas[i]);
+      s.ratingChanges.push({ before, after, delta: after - before });
+      await c.query("UPDATE users SET rating = $1, rated_games = rated_games + 1 WHERE id = $2", [after, s.players[i].userId]);
+      await c.query(
+        `INSERT INTO rating_history (user_id, game_id, rating_before, rating_after, delta, players, team_size)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (game_id, user_id) DO NOTHING`,
+        [s.players[i].userId, gameId, before, after, after - before, s.players.length, s.teamSize ?? null],
+      );
+    }
+    s.ratingNote = null;
+    await c.query("UPDATE games SET rated_at = now(), state = $1, version = version + 1 WHERE id = $2", [JSON.stringify(s), gameId]);
+  });
+}
+
+async function ratingsOf(ids: string[]) {
+  const rows = await q<{ id: string; rating: number; rated_games: number }>(
+    "SELECT id, rating, rated_games FROM users WHERE id = ANY($1)",
+    [ids],
+  );
+  return new Map(rows.map((r) => [r.id, { rating: r.rating, provisional: r.rated_games < PROVISIONAL_GAMES }]));
+}
+
 export async function gameView(gameId: string, userId: string) {
   await tickTimeouts(gameId);
-  const row = await loadGame(gameId);
+  let row = await loadGame(gameId);
+  if (row.status === "finished" && !row.rated_at) {
+    await applyRatings(gameId).catch((e) => console.error("Puan hesaplama hatası:", e));
+    row = await loadGame(gameId);
+  }
   const base = {
     id: row.id,
     code: row.code,
@@ -352,10 +420,17 @@ export async function gameView(gameId: string, userId: string) {
 
   if (row.status === "lobby" || !row.state) {
     const members = await lobbyMembers(gameId);
+    const lr = await ratingsOf(members.map((m) => m.user_id));
     return {
       ...base,
       isMember: members.some((m) => m.user_id === userId),
-      lobby: members.map((m) => ({ userId: m.user_id, username: m.username, team: m.team })),
+      lobby: members.map((m) => ({
+        userId: m.user_id,
+        username: m.username,
+        team: m.team,
+        rating: lr.get(m.user_id)?.rating ?? 1200,
+        provisional: lr.get(m.user_id)?.provisional ?? true,
+      })),
       game: null,
     };
   }
@@ -363,6 +438,7 @@ export async function gameView(gameId: string, userId: string) {
   const s = row.state;
   const seat = seatOf(s, userId);
   const myTeam = seat >= 0 ? s.players[seat].team : null;
+  const pr = await ratingsOf(s.players.map((p) => p.userId));
   return {
     ...base,
     isMember: seat >= 0,
@@ -387,6 +463,9 @@ export async function gameView(gameId: string, userId: string) {
         rackCount: p.rack.length,
         left: p.left,
         team: p.team ?? null,
+        // Oyun bitip puanlandıysa oyun öncesi puan gösterilir (değişim ayrıca ratingChanges'ta).
+        rating: s.ratingChanges?.[i]?.before ?? pr.get(p.userId)?.rating ?? 1200,
+        provisional: pr.get(p.userId)?.provisional ?? true,
         // Oyun bitince kalan taşlar herkese gösterilir; takım modunda takım arkadaşları birbirinin rafını görür.
         rack: s.finished || (s.teamSize && myTeam !== null && p.team === myTeam && i !== seat) ? p.rack : undefined,
       })),
@@ -404,6 +483,13 @@ export async function gameView(gameId: string, userId: string) {
       endReason: s.endReason ?? null,
       winners: s.winners ?? [],
       endAdjustments: s.endAdjustments ?? null,
+      ratingChanges: s.ratingChanges ?? null,
+      ratingNote: s.ratingNote ?? null,
+      // Oyun sürerken o ana kadarki en yüksek kelime; bitince bonus verilen kelime.
+      bestWord: (() => {
+        const b = s.finished ? (s.bestWord ?? null) : bestWordOf(s);
+        return b ? { word: b.word, score: b.score, names: b.seats.map((i) => s.players[i].username) } : null;
+      })(),
     },
   };
 }
@@ -426,7 +512,7 @@ export async function listGames(userId: string) {
             (SELECT count(*)::int FROM game_players x WHERE x.game_id = g.id) AS players
      FROM games g JOIN users u ON u.id = g.host_id
      WHERE g.status = 'lobby' AND g.is_public = true
-       AND g.created_at > now() - interval '2 days'
+       AND g.updated_at > now() - interval '1 hour'
        AND NOT EXISTS (SELECT 1 FROM game_players y WHERE y.game_id = g.id AND y.user_id = $1)
      ORDER BY g.created_at DESC LIMIT 30`,
     [userId],
@@ -480,4 +566,34 @@ export async function checkPlacements(userId: string, gameId: string, rawPlaceme
     bingo: analysis.bingo,
     moveNo: row.state.moveNo,
   };
+}
+
+/** Ana sayfa için: kendi puanım, sıram ve son puan değişimlerim. */
+export async function myRating(userId: string) {
+  const u = await q<{ rating: number; rated_games: number }>("SELECT rating, rated_games FROM users WHERE id = $1", [userId]);
+  const me = u[0] ?? { rating: 1200, rated_games: 0 };
+  const rank =
+    me.rated_games > 0
+      ? (await q<{ n: number }>("SELECT count(*)::int + 1 AS n FROM users WHERE rated_games > 0 AND rating > $1", [me.rating]))[0].n
+      : null;
+  const history = await q<{ delta: number; rating_after: number; players: number; team_size: number | null; created_at: string }>(
+    `SELECT delta, rating_after, players, team_size, created_at FROM rating_history
+     WHERE user_id = $1 ORDER BY id DESC LIMIT 20`,
+    [userId],
+  );
+  return {
+    rating: me.rating,
+    ratedGames: me.rated_games,
+    provisional: me.rated_games < PROVISIONAL_GAMES,
+    rank,
+    history: history.reverse().map((h) => ({ delta: h.delta, after: h.rating_after, players: h.players, teamSize: h.team_size, at: h.created_at })),
+  };
+}
+
+export async function leaderboard(limit = 100) {
+  return q<{ id: string; username: string; rating: number; rated_games: number }>(
+    `SELECT id, username, rating, rated_games FROM users WHERE rated_games > 0
+     ORDER BY rating DESC, rated_games DESC, username LIMIT $1`,
+    [limit],
+  );
 }

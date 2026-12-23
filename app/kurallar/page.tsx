@@ -35,6 +35,21 @@ export default function RulesPage() {
           </li>
           <li>Torbadaki bütün taşlar çekildikten sonra bir oyuncu elindeki tüm taşları bitirdiğinde ya da bütün oyuncular arka arkaya iki kez pas geçtiğinde oyun biter.</li>
           <li>Oyun sonunda her oyuncunun elinde kalan taşların puanı toplamından düşülür. Oyunu taşlarını bitirerek sonlandıran oyuncuya diğerlerinin kalan taş puanları eklenir.</li>
+          <li>
+            <strong>En iyi kelime bonusu:</strong> Oyun boyunca en yüksek puanı alan tek kelimeyi yazan oyuncu, oyun sonunda +10 puan alır (harf ve kelime
+            katları dahil, 7 taş bonusu hariç). Eşitlikte bütün sahipleri +10 alır. İtirazla geri alınan kelimeler ve oyundan ayrılanların kelimeleri sayılmaz.
+          </li>
+          <li>
+            <strong>Puan (Elo):</strong> Bütün oyunlar puanlıdır. Herkes 1200 ile başlar; kazanınca puan artar, kaybedince azalır. Değişimin büyüklüğü
+            rakiplerin gücüne bağlıdır: güçlü rakibi yenmek çok, zayıf rakibi yenmek az puan getirir. Sadece kazanma, beraberlik ya da kaybetme sayılır,
+            puan farkı sayılmaz. İlk 15 oyunda puan iki kat hızlı değişir.
+            <ul>
+              <li>3 ve daha fazla oyunculu oyunlarda her oyuncu, önünde bitirdiği oyunculara karşı kazanmış, arkasında kaldıklarına karşı kaybetmiş sayılır.</li>
+              <li>Takım oyunlarında takımların kayıtlı puanı yoktur. Kazanan takımın her oyuncusu puan kazanır, kaybedenin her oyuncusu kaybeder; miktarı iki takımın oyuncularının ortalama puanı belirler.</li>
+              <li>Oyundan ayrılan oyuncu, oyunda kalan herkese karşı kaybetmiş sayılır (takımı kazansa bile).</li>
+              <li>4'ten az kelime oynanan oyunlar puanları değiştirmez.</li>
+            </ul>
+          </li>
           <li>Hamle süresi seçildiyse süresi dolan oyuncu otomatik olarak pas geçmiş sayılır. (Kurallarda ilk tur için 2 dakika öngörülür.)</li>
           <li>5 ve daha fazla oyunculu oyunlarda taşların yetmesi için torbaya iki set (200 taş) konur.</li>
           <li>

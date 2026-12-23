@@ -60,6 +60,8 @@ export async function postMessage(userId: string, gameId: string, text: unknown,
     "INSERT INTO chat_messages (game_id, user_id, username, kind, body, team) VALUES ($1, $2, $3, 'msg', $4, $5)",
     [gameId, userId, m.username, body, team],
   );
+  // Sohbet de hareket sayılır (lobi ve terk edilmiş oyun temizliği için).
+  await q("UPDATE games SET updated_at = now() WHERE id = $1", [gameId]);
 }
 
 /** Bir hamleye tepki: kişi başı hamle başına tek tepki; aynı emoji tekrar seçilirse kaldırılır. */

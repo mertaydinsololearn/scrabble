@@ -4,6 +4,8 @@ export const BOARD_SIZE = 15;
 export const CENTER = 7;
 export const RACK_SIZE = 7;
 export const BINGO_BONUS = 50;
+/** Oyun sonunda en yüksek puanlı tek kelimeyi yazan(lar)a verilen bonus. */
+export const BEST_WORD_BONUS = 10;
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 10;
 export const BLANK = "?";
