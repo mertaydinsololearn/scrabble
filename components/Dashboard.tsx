@@ -31,7 +31,7 @@ interface OpenGame {
 
 export const TURN_OPTIONS: { label: string; value: number | null }[] = [
   { label: "Süre yok", value: null },
-  { label: "30 saniye", value: 30 },
+  { label: "35 saniye", value: 35 },
   { label: "60 saniye", value: 60 },
   { label: "90 saniye", value: 90 },
   { label: "2 dakika (kurallardaki)", value: 120 },
@@ -40,7 +40,9 @@ export const TURN_OPTIONS: { label: string; value: number | null }[] = [
 ];
 
 export function turnLabel(s: number | null) {
-  return TURN_OPTIONS.find((o) => o.value === s)?.label ?? "Süre yok";
+  if (s === null) return "Süre yok";
+  // Listede olmayan eski ayarlar (ör. 30 sn ile kurulmuş oyunlar) için de doğru yazı.
+  return TURN_OPTIONS.find((o) => o.value === s)?.label ?? `${s} saniye`;
 }
 
 interface MyRating {

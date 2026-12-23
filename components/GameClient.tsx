@@ -786,13 +786,9 @@ function PlayView({
 
       {me && !me.left && !game.finished && (
           <div className="rack-bar g-controls">
-            {(game.lastPlay || floats.length > 0) && (
+            {(
               <div className="lm-wrap">
-                {game.lastPlay ? (
-                  <LastMoveBar game={game} reactions={reactions} onReact={onReact} />
-                ) : (
-                  <div className="lastmove">&nbsp;</div>
-                )}
+                <LastMoveBar game={game} reactions={reactions} onReact={onReact} myTurn={myTurn} />
                 {floats.length > 0 && (
                   <div className="react-toasts" aria-live="polite">
                     {floats.slice(-3).map((f) => (
@@ -1156,17 +1152,71 @@ function PlayView({
   );
 }
 
-function LastMoveBar({ game, reactions, onReact }: { game: Game; reactions: Reactions; onReact: (emoji: string, moveNo: number) => void }) {
-  const lp = game.lastPlay!;
-  const mover = game.players[lp.seat];
-  const mine = reactions.get(lp.moveNo);
+// Son olay satırında gösterilen olaylar ve simgeleri (kelime hamlesi ayrıca gösterilir).
+const EVENT_ICONS: Record<string, string> = {
+  pass: "⏭️",
+  timeout: "⏱️",
+  exchange: "🔄",
+  "challenge-upheld": "⚖️",
+  "challenge-rejected": "⚖️",
+  leave: "🚪",
+};
+
+function LastMoveBar({
+  game,
+  reactions,
+  onReact,
+  myTurn,
+}: {
+  game: Game;
+  reactions: Reactions;
+  onReact: (emoji: string, moveNo: number) => void;
+  myTurn: boolean;
+}) {
+  // En son olan olay: kelime, pas, süre dolması, taş değiştirme, itiraz ya da ayrılma.
+  const ev = [...game.log].reverse().find((l) => l.kind === "play" || l.kind in EVENT_ICONS);
+  const lp = game.lastPlay;
+  const isPlay = !!ev && ev.kind === "play" && !!lp && ev.moveNo === lp.moveNo;
+  const current = game.players[game.turn];
+  const nameClass = (seat: number | null) => {
+    const t = seat !== null ? game.players[seat]?.team : null;
+    return t === 0 ? "c0" : t === 1 ? "c1" : "";
+  };
+  const turnChip = myTurn ? (
+    <span className="turn-chip mine">🔔 Sıra sende</span>
+  ) : (
+    <span className="turn-chip" title={`Sıra ${current?.username} oyuncusunda`}>
+      Sıra: <span className={nameClass(game.turn)}>{current?.username}</span>
+    </span>
+  );
+
+  if (!isPlay) {
+    return (
+      <div className="lastmove">
+        {turnChip}
+        <span className="lm-text" title={ev?.text}>
+          {ev ? (
+            <>
+              {EVENT_ICONS[ev.kind] ?? "•"} {ev.text.replace(/\.$/, "")}
+            </>
+          ) : (
+            <span className="muted">Henüz hamle yapılmadı</span>
+          )}
+        </span>
+      </div>
+    );
+  }
+
+  const mover = game.players[lp!.seat];
+  const mine = reactions.get(lp!.moveNo);
   const me = game.mySeat >= 0 ? game.players[game.mySeat] : null;
-  const canReact = !!me && !me.left && lp.seat !== game.mySeat;
+  const canReact = !!me && !me.left && lp!.seat !== game.mySeat;
   return (
     <div className="lastmove">
+      {turnChip}
       <span className="lm-text">
-        <span className={mover.team === 0 ? "c0" : mover.team === 1 ? "c1" : ""}>{mover.username}</span>: {lp.words.map((w) => w.word).join(", ")}{" "}
-        <span className="pts">+{lp.score}</span>
+        <span className={nameClass(lp!.seat)}>{mover.username}</span>: {lp!.words.map((w) => w.word).join(", ")}{" "}
+        <span className="pts">+{lp!.score}</span>
       </span>
       <span className="reacts">
         {REACTIONS.map((e) => {
@@ -1178,7 +1228,7 @@ function LastMoveBar({ game, reactions, onReact }: { game: Game; reactions: Reac
               className={`react ${info?.mine ? "mine" : ""}`}
               disabled={!canReact}
               title={info ? info.names.join(", ") : "Tepki ver"}
-              onClick={() => onReact(e, lp.moveNo)}
+              onClick={() => onReact(e, lp!.moveNo)}
             >
               {e}
               {info && <span className="rc">{info.count}</span>}
