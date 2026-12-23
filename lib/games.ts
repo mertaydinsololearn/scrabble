@@ -9,7 +9,7 @@ import {
   applyPass,
   applyPlay,
   applyTimeouts,
-  bestWordOf,
+  bestMoveOf,
   canChallenge,
   playWouldEndGame,
   startGame,
@@ -487,7 +487,7 @@ export async function gameView(gameId: string, userId: string) {
       ratingNote: s.ratingNote ?? null,
       // Oyun sürerken o ana kadarki en yüksek kelime; bitince bonus verilen kelime.
       bestWord: (() => {
-        const b = s.finished ? (s.bestWord ?? null) : bestWordOf(s);
+        const b = s.finished ? (s.bestWord ?? null) : bestMoveOf(s);
         return b ? { word: b.word, score: b.score, names: b.seats.map((i) => s.players[i].username) } : null;
       })(),
     },

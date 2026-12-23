@@ -36,8 +36,8 @@ export default function RulesPage() {
           <li>Torbadaki bütün taşlar çekildikten sonra bir oyuncu elindeki tüm taşları bitirdiğinde ya da bütün oyuncular arka arkaya iki kez pas geçtiğinde oyun biter.</li>
           <li>Oyun sonunda her oyuncunun elinde kalan taşların puanı toplamından düşülür. Oyunu taşlarını bitirerek sonlandıran oyuncuya diğerlerinin kalan taş puanları eklenir.</li>
           <li>
-            <strong>En iyi kelime bonusu:</strong> Oyun boyunca en yüksek puanı alan tek kelimeyi yazan oyuncu, oyun sonunda +10 puan alır (harf ve kelime
-            katları dahil, 7 taş bonusu hariç). Eşitlikte bütün sahipleri +10 alır. İtirazla geri alınan kelimeler ve oyundan ayrılanların kelimeleri sayılmaz.
+            <strong>En iyi hamle bonusu:</strong> Oyun boyunca tek turda en çok puan alan hamleyi yapan oyuncu, oyun sonunda +10 puan alır. Hamlenin puanı
+            o turda oluşan bütün kelimelerin toplamıdır; 7 taş bonusu (+50) sayılmaz. Eşitlikte bütün sahipleri +10 alır. İtirazla geri alınan hamleler ve oyundan ayrılanların hamleleri sayılmaz.
           </li>
           <li>
             <strong>Puan (Elo):</strong> Bütün oyunlar puanlıdır. Herkes 1200 ile başlar; kazanınca puan artar, kaybedince azalır. Değişimin büyüklüğü

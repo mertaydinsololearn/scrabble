@@ -38,7 +38,7 @@ Kurallar `/kurallar` sayfasında da var.
 
 - Sıra kurası: herkes bir taş çeker, alfabe başına en yakın olan başlar, sıra buna göre belirlenir.
 - 7 taşın hepsini kullanmaya +50, ilk kelimede yıldız karesi ×2.
-- En iyi kelime bonusu: oyunun en yüksek puanlı tek kelimesini yazan(lar)a oyun sonunda +10 (bu uygulamaya özel kural).
+- En iyi hamle bonusu: tek turda en çok puan alan hamleyi yapan(lar)a oyun sonunda +10 (o turdaki bütün kelimelerin toplamı, 7 taş bonusu hariç; bu uygulamaya özel kural).
 - Joker 0 puan; seçilen harf değiştirilemez.
 - İtiraz: kelime geçerliyse itiraz eden kelimenin puanı kadar kaybeder; geçersizse taşlar geri alınır ve oyuncu sırasını kaybeder. İtiraz, sıradaki oyuncu hamlesini yapana kadar yapılabilir.
 - Oyun sonu: torba boşken taşlarını bitiren olursa ya da herkes art arda iki kez pas geçerse biter; kalan taşlar düşülür, bitirene eklenir.

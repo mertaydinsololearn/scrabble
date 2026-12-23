@@ -366,7 +366,12 @@ export function applyPlay(
   };
   state.plays = [
     ...(state.plays ?? []),
-    { seat, moveNo: state.moveNo, words: analysis.words.map((w) => ({ word: w.word, score: w.score })) },
+    {
+      seat,
+      moveNo: state.moveNo,
+      score: analysis.score - (analysis.bingo ? BINGO_BONUS : 0), // en iyi hamle bonusunda 7 taş bonusu sayılmaz
+      words: analysis.words.map((w) => ({ word: w.word, score: w.score })),
+    },
   ];
   const wordsText = analysis.words.map((w) => `${w.word} (${w.score})`).join(", ");
   addLog(state, seat, "play", `${player.username}: ${wordsText}${analysis.bingo ? " + 50 bonus" : ""}`, analysis.score, state.moveNo);
@@ -461,7 +466,7 @@ export function applyChallenge(input: GameState, challengerSeat: number, invalid
       `${challenger.username} itiraz etti: ${invalidWords.join(", ")} sözlükte yok. ${mover.username} taşlarını geri aldı ve sırasını kaybetti.`,
       -lp.score,
     );
-    // Geri alınan hamlenin kelimeleri en iyi kelime yarışından çıkar.
+    // Geri alınan hamle en iyi hamle yarışından çıkar.
     state.plays = (state.plays ?? []).filter((p) => p.moveNo !== lp.moveNo);
     state.lastPlay = null;
     checkAllPassedTwice(state);
@@ -535,13 +540,13 @@ export function endGame(state: GameState, reason: string, outSeat: number | null
   if (outSeat !== null) adj[outSeat] += leftovers;
   state.players.forEach((p, i) => (p.score += adj[i]));
   state.endAdjustments = adj;
-  // En yüksek puanlı kelimeyi yazan(lar)a +10 (kazanan belirlenmeden önce).
-  const top = bestWordOf(state);
+  // Tek turda en çok puan alan hamleyi yapan(lar)a +10 (kazanan belirlenmeden önce).
+  const top = bestMoveOf(state);
   state.bestWord = top ? { ...top, bonus: BEST_WORD_BONUS } : null;
   if (top) {
     for (const i of top.seats) state.players[i].score += BEST_WORD_BONUS;
     const names = top.seats.map((i) => state.players[i].username).join(", ");
-    addLog(state, null, "end", `En yüksek puanlı kelime: ${top.word} (${top.score}) — ${names} +${BEST_WORD_BONUS} puan.`, BEST_WORD_BONUS);
+    addLog(state, null, "end", `En yüksek puanlı hamle: ${top.word} (${top.score}) — ${names} +${BEST_WORD_BONUS} puan.`, BEST_WORD_BONUS);
   }
   if (state.teamSize) {
     const totals = teamScores(state);
@@ -559,17 +564,17 @@ export function endGame(state: GameState, reason: string, outSeat: number | null
 }
 
 /**
- * Şu ana kadar oynanan en yüksek puanlı tek kelime (katlar dahil, 7 taş bonusu hariç).
- * Oyundan ayrılan oyuncuların kelimeleri sayılmaz. Eşitlikte bütün sahipleri döner.
+ * Şu ana kadar tek turda en çok puan alan hamle: o hamlede oluşan bütün kelimelerin puanı toplanır,
+ * 7 taş bonusu (+50) sayılmaz. Oyundan ayrılan oyuncuların hamleleri sayılmaz. Eşitlikte bütün sahipleri döner.
  */
-export function bestWordOf(state: GameState): Omit<BestWord, "bonus"> | null {
+export function bestMoveOf(state: GameState): Omit<BestWord, "bonus"> | null {
   let best: Omit<BestWord, "bonus"> | null = null;
   for (const play of state.plays ?? []) {
     if (state.players[play.seat]?.left) continue;
-    for (const w of play.words) {
-      if (!best || w.score > best.score) best = { word: w.word, score: w.score, seats: [play.seat] };
-      else if (w.score === best.score && !best.seats.includes(play.seat)) best.seats.push(play.seat);
-    }
+    const score = play.words.reduce((s, w) => s + w.score, 0);
+    const word = play.words.map((w) => w.word).join(", ");
+    if (!best || score > best.score) best = { word, score, seats: [play.seat] };
+    else if (score === best.score && !best.seats.includes(play.seat)) best.seats.push(play.seat);
   }
   return best;
 }

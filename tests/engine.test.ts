@@ -146,7 +146,7 @@ describe("pas, değiştirme, itiraz, bitiş", () => {
     s = withRack(s, 1, ["J", "A"]); // 10 + 1
     s = applyPlay(s, 0, row("KAR", 7, 6), { challengeable: true }).state;
     expect(s.finished).toBe(true);
-    expect(s.players[0].score).toBe(6 + 11 + 10); // + en iyi kelime bonusu (tek kelime KAR)
+    expect(s.players[0].score).toBe(6 + 11 + 10); // + en iyi hamle bonusu (tek hamle KAR)
     expect(s.players[1].score).toBe(-11);
     expect(s.winners).toEqual([0]);
   });
@@ -225,7 +225,32 @@ describe("takım modu", () => {
   });
 });
 
-describe("en yüksek puanlı kelime bonusu (+10)", () => {
+describe("en yüksek puanlı hamle bonusu (+10)", () => {
+  it("tek kelimeyi değil, hamlenin toplam puanını (çapraz kelimeler dahil) sayar", () => {
+    let s = startGame(members(2), seeded());
+    // Oyuncu 0: tek kelime 10 puanlık bir hamle; oyuncu 1: iki kelimesi 6+6 = 12 puanlık bir hamle
+    s.plays = [
+      { seat: 0, moveNo: 1, score: 10, words: [{ word: "KAZ", score: 10 }] },
+      { seat: 1, moveNo: 2, score: 12, words: [{ word: "AL", score: 6 }, { word: "EL", score: 6 }] },
+    ];
+    s.players.forEach((p) => (p.rack = []));
+    while (!s.finished) s = applyPass(s, s.turn);
+    expect(s.bestWord?.seats).toEqual([1]);
+    expect(s.bestWord?.score).toBe(12);
+    expect(s.bestWord?.word).toBe("AL, EL");
+  });
+  it("7 taş bonusu hamle puanına dahil değildir", () => {
+    const board = emptyBoard();
+    const a = analyzePlay(board, row("KALEMLİ", 7, 4));
+    let s = startGame(members(2), seeded());
+    s = applyPlay(withRack(s, 0, [..."KALEMLİ"]), 0, row("KALEMLİ", 7, 4), { challengeable: false }).state;
+    expect(a.bingo).toBe(true);
+    expect(s.plays![0].score).toBe(a.score - 50);
+    s.players.forEach((p) => (p.rack = []));
+    while (!s.finished) s = applyPass(s, s.turn);
+    expect(s.bestWord?.score).toBe(a.score - 50);
+  });
+
   function play(s: GameState, seat: number, rack: string[], pl: Placement[], challengeable = false) {
     return applyPlay(withRack(s, seat, rack), seat, pl, { challengeable }).state;
   }
@@ -242,7 +267,7 @@ describe("en yüksek puanlı kelime bonusu (+10)", () => {
     s = endByPasses(s);
     expect(s.bestWord?.seats).toEqual([0]);
     expect(s.bestWord?.score).toBe(6);
-    expect(s.log.some((l) => l.text.includes("En yüksek puanlı kelime"))).toBe(true);
+    expect(s.log.some((l) => l.text.includes("En yüksek puanlı hamle"))).toBe(true);
   });
 
   it("eşitlikte iki oyuncu da +10 alır", () => {

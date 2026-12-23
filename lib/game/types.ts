@@ -71,8 +71,11 @@ export interface LogEntry {
   moveNo?: number;
 }
 
+/** Oyunun en yüksek puanlı hamlesi (tek turda kazanılan toplam puan). */
 export interface BestWord {
+  /** Hamlede oluşan kelimeler, virgülle ayrılmış. */
   word: string;
+  /** Hamlenin puanı: o turda oluşan bütün kelimelerin toplamı (7 taş bonusu hariç). */
   score: number;
   /** Bu puanı alan oyuncular (eşitlikte birden fazla). */
   seats: number[];
@@ -91,8 +94,8 @@ export interface GameState {
   /** Takım modunda takım başına oyuncu sayısı (2, 3, 4); bireysel oyunda null. */
   teamSize?: number | null;
   lastPlay: LastPlay | null;
-  /** Geçerli sayılan bütün kelime hamleleri (en iyi kelime bonusu için). */
-  plays?: { seat: number; moveNo: number; words: { word: string; score: number }[] }[];
+  /** Geçerli sayılan bütün kelime hamleleri (en iyi hamle bonusu için). score: kelimelerin toplamı, 7 taş bonusu hariç. */
+  plays?: { seat: number; moveNo: number; score?: number; words: { word: string; score: number }[] }[];
   /** Oyun sonunda en yüksek puanlı kelime bonusu. */
   bestWord?: BestWord | null;
   /** Oyun sonunda Elo puan değişimleri (koltuk sırasıyla); puanlanmadıysa null ve ratingNote dolu. */

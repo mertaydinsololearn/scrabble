@@ -979,7 +979,7 @@ function PlayView({
             </p>
             {game.bestWord && (
               <p style={{ margin: "0 0 6px" }}>
-                🏅 En yüksek puanlı kelime: <strong>{game.bestWord.word}</strong> ({game.bestWord.score}) — {game.bestWord.names.join(", ")}{" "}
+                🏅 En yüksek puanlı hamle: <strong>{game.bestWord.word}</strong> ({game.bestWord.score}) — {game.bestWord.names.join(", ")}{" "}
                 <span className="pts">+{BEST_WORD_BONUS}</span>
               </p>
             )}
@@ -1051,7 +1051,7 @@ function PlayView({
           )}
           {game.bestWord && !game.finished && (
             <p className="best-word small" style={{ margin: 0 }}>
-              🏅 En iyi kelime: <strong>{game.bestWord.word}</strong> ({game.bestWord.score}) · {game.bestWord.names.join(", ")}
+              🏅 En iyi hamle: <strong>{game.bestWord.word}</strong> ({game.bestWord.score}) · {game.bestWord.names.join(", ")}
               <span className="muted"> — oyun sonunda +{BEST_WORD_BONUS}</span>
             </p>
           )}
